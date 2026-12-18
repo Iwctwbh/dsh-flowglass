@@ -1372,7 +1372,7 @@ return {
     const FLOW_PREFERENCES_DEFAULTS_MIGRATION_KEY = RT.storageKey('flow.preferences-defaults-1s-v1')
     const FLOW_RULES_KEY = RT.storageKey('flow.presentation-rules')
     const FLOW_PREFERENCES_DEFAULTS = Object.freeze({
-      keepOpenOnSessionSwitch: true,
+      autoOpenOnSessionSwitch: true,
       zoomEnabled: true,
       defaultBranchCount: 2,
       defaultZoomView: 'compact',
@@ -1422,7 +1422,7 @@ return {
       const branchCount = Number(p.defaultBranchCount)
       const refreshMs = Number(p.refreshMs)
       return {
-        keepOpenOnSessionSwitch: p.keepOpenOnSessionSwitch !== false,
+        autoOpenOnSessionSwitch: typeof p.autoOpenOnSessionSwitch === 'boolean' ? p.autoOpenOnSessionSwitch : p.keepOpenOnSessionSwitch !== false,
         zoomEnabled: p.zoomEnabled !== false,
         defaultBranchCount: branchCount === 3 || branchCount === 4 ? branchCount : 2,
         defaultZoomView: p.defaultZoomView === 'detail' || p.defaultZoomView === 'map' ? p.defaultZoomView : 'compact',
@@ -2159,8 +2159,8 @@ return {
           h('section', { className: 'fg-settings-section' },
             h('div', { className: 'fg-settings-section-head' }, h('h3', null, i18nText('ui.behaviorConcurrentTasks'))),
             h('div', { className: 'fg-settings-grid' },
-              preferenceRow(i18nText('ui.keepOpenWhenSwitchingSessions'), i18nText('ui.onlyKeepsFlowglassViewsThatAreAlreadyOpenClosingIt'),
-                toggle(i18nText('ui.keepOpenWhenSwitchingSessions'), preferences.keepOpenOnSessionSwitch, (value) => setPreference('keepOpenOnSessionSwitch', value))),
+              preferenceRow(i18nText('ui.autoOpenOnSessionSwitch'), i18nText('ui.autoOpenOnSessionSwitchHelp'),
+                toggle(i18nText('ui.autoOpenOnSessionSwitch'), preferences.autoOpenOnSessionSwitch, (value) => setPreference('autoOpenOnSessionSwitch', value))),
               preferenceRow(i18nText('ui.enableConcurrentTasks'), i18nText('ui.hidesTheConcurrentTasksEntryWhenOffAndReturnsTo'),
                 toggle(i18nText('ui.enableConcurrentTasks'), preferences.zoomEnabled, (value) => setPreference('zoomEnabled', value))),
               preferenceRow(i18nText('ui.defaultBranchCount'), i18nText('ui.usedTheFirstTimeANewSessionOpensTheConcurrent'),
@@ -5083,9 +5083,7 @@ return {
           if (followState) stateRef.current.flow = followState
           if (sidChanged) {
             flowHarnessNavTargetRef.current = null
-            const keepNativeFlowOpen = readFlowPreferences().keepOpenOnSessionSwitch && nativeFlowVisible
-              && (!nativeFlowReopenSession || nativeFlowReopenSession === sid)
-            if ((isFlowFollow || keepNativeFlowOpen) && nativeOpenTab) {
+            if (isFlowFollow && nativeOpenTab) {
               try {
                 ctx.timeout(() => {
                   try { nativeOpenTab() } catch (e) {}
@@ -6568,6 +6566,22 @@ return {
           }
         }
         applyNative()
+        // Listen outside the tab body: closed tabs must also honor the preference.
+        if (!nativeToolbox) {
+          const list = ctx.sessions && ctx.sessions.list
+          if (list && typeof list.getSnapshot === 'function' && typeof list.subscribe === 'function') {
+            let previous = list.getSnapshot().current
+            nativeCtx.effect(() => list.subscribe(() => {
+              const current = list.getSnapshot().current
+              if (current === previous) return
+              previous = current
+              if (!current || !readFlowPreferences().autoOpenOnSessionSwitch) return
+              nativeCtx.timeout(() => {
+                if (list.getSnapshot().current === current && readFlowPreferences().autoOpenOnSessionSwitch && nativeOpenTab) nativeOpenTab()
+              }, 0)
+            }))
+          }
+        }
         const offMode = integration.subscribe(applyNative)
         nativeCtx.effect(() => () => {
           try { if (typeof offMode === 'function') offMode() } catch (e) {}

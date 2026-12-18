@@ -533,7 +533,7 @@ const tick = () => new Promise((r) => setTimeout(r, 15))
         && src.indexOf('merged.slice(-20)') >= 0
         && src.indexOf('const deferFlowNavigationRender') >= 0
         && src.indexOf('if (!deferFlowNavigationRender && requestLanguage === TB_UI_LANG) {') >= 0
-        && src.indexOf('if ((isFlowFollow || keepNativeFlowOpen) && nativeOpenTab)') >= 0
+        && src.indexOf('if (isFlowFollow && nativeOpenTab)') >= 0
         && css.indexOf('.fl-zoom-history-drawer{') >= 0 && css.indexOf('.fl-history-node{') >= 0 && css.indexOf('.fl-zoom-current-session{') >= 0
         && css.indexOf('.fl-history-toggle{') >= 0
         && css.indexOf('.fl-zoom-diff-board{') >= 0
@@ -615,11 +615,31 @@ const tick = () => new Promise((r) => setTimeout(r, 15))
     const localStorage = makeLocalStorage({})
     const definitions = []
     const openTabCalls = []
+    let selectedSession = 'initial'
+    const sessionListeners = new Set(), scheduled = []
+    ctx.sessions = { list: { getSnapshot: () => ({ current: selectedSession }), subscribe: fn => { sessionListeners.add(fn); return () => sessionListeners.delete(fn) } } }
+    ctx.timeout = fn => { scheduled.push(fn); return () => {} }
+    const selectSession = id => { selectedSession = id; sessionListeners.forEach(fn => fn()); while (scheduled.length) scheduled.shift()() }
     ctx.services.sidebarRightTabs = { register(def) { definitions.push(def); return () => { const i = definitions.indexOf(def); if (i >= 0) definitions.splice(i, 1) } } }
     ctx.services.sidebarRight = { openTab(kind) { openTabCalls.push(kind) } }
     const impl = await evalClient(flowSrc, { ctx, styles: { insert() { return () => {} } }, localStorage })
     impl.apply(ctx)
     ctx.runInject()
+    const preferenceKey = 'dsh.toolbox.flow.preferences'
+    check('D: 注册自动打开监听不会主动打开当前会话', openTabCalls.length === 0)
+    selectSession('next')
+    check('D: 开启默认打开时选择会话会打开流镜，即使尚未挂载面板', openTabCalls.length === 1)
+    localStorage.setItem(preferenceKey, JSON.stringify({ autoOpenOnSessionSwitch: false }))
+    selectSession('disabled')
+    check('D: 关闭默认打开时切换会话不会打开流镜', openTabCalls.length === 1)
+    localStorage.setItem(preferenceKey, JSON.stringify({ keepOpenOnSessionSwitch: false }))
+    selectSession('legacy-disabled')
+    check('D: 兼容旧版关闭自动展开的偏好', openTabCalls.length === 1)
+    localStorage.setItem(preferenceKey, JSON.stringify({ autoOpenOnSessionSwitch: true }))
+    selectSession('enabled-again')
+    selectSession('enabled-again')
+    check('D: 重新开启立即生效，同一会话重复通知不重复打开', openTabCalls.length === 2)
+    openTabCalls.length = 0
     check('D: 原生服务就绪 → page type 注册恰好一次', definitions.length === 1, 'count=' + definitions.length)
     const def = definitions[0]
     check('D: definition id/kind 符合约定（dsh-flowglass/native + dsh-flowglass:flow）',
@@ -639,7 +659,7 @@ const tick = () => new Promise((r) => setTimeout(r, 15))
     check('D: 官方详情设置页包含布局、行为、并发任务、轮询与显示规则', configText.indexOf('Flowglass 设置') >= 0
       && configText.indexOf('布局') >= 0 && configText.indexOf('子代理列宽百分比') >= 0
       && configText.indexOf('恢复 20 / 35 / 45') >= 0
-      && configText.indexOf('切换 Session 时保持展开') >= 0 && configText.indexOf('启用并发任务') >= 0
+      && configText.indexOf('切换会话时默认打开流镜') >= 0 && configText.indexOf('启用并发任务') >= 0
       && configText.indexOf('默认分支数量') >= 0 && configText.indexOf('轮询刷新') >= 0
       && configText.indexOf('工具显示规则') >= 0)
     const flatten = (node) => node && typeof node === 'object'
@@ -678,12 +698,12 @@ const tick = () => new Promise((r) => setTimeout(r, 15))
     const hiddenWrap = bodyReg.component({ useTabInfo: () => ({ tab: { visible: false } }), sessionId: 's-1', useSessions: () => undefined })
     const hiddenNode = hiddenWrap.type(hiddenWrap.props)
     check('D: tab.visible=false → Drawer 进入不可见暂停态', hiddenNode && hiddenNode.props && hiddenNode.props.visible === false)
-    check('D: 原生流镜仅在已展开时跨 Session 重新聚焦，主动关闭不会自启',
+    check('D: 原生流镜通过独立会话订阅响应自动打开偏好',
       src.indexOf('let nativeFlowVisible = false') >= 0
         && src.indexOf("let nativeFlowReopenSession = ''") >= 0
         && src.indexOf('selectedSessionId !== boundSessionId') >= 0
-        && src.indexOf('const keepNativeFlowOpen = readFlowPreferences().keepOpenOnSessionSwitch && nativeFlowVisible') >= 0
-        && src.indexOf('(isFlowFollow || keepNativeFlowOpen) && nativeOpenTab') >= 0
+        && src.indexOf('!readFlowPreferences().autoOpenOnSessionSwitch') >= 0
+        && src.indexOf('nativeCtx.effect(() => list.subscribe(') >= 0
         && src.indexOf('nativeFlowVisible = false', src.indexOf('function FlowglassNativeTabBody')) >= 0)
     // 原生接管后只保留「开始」页入口，不在左侧 footer 重复展示。
     const entryReg = slots.registrations.find((r) => r.entry && r.entry.name === 'sidebar.footer.action')

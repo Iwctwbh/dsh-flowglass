@@ -92,7 +92,7 @@ return {
       { enabled: true, tools: ['pwsh', 'bash', 'sh', 'run_code'], executables: ['python', 'python.exe', 'python3', 'python3.exe', 'py', 'py.exe'], displayName: 'Python', actions: [], badge: 'Python', color: '#3776ab' },
     ]
     const DEFAULT_FLOW_PREFERENCES = Object.freeze({
-      keepOpenOnSessionSwitch: true,
+      autoOpenOnSessionSwitch: true,
       zoomEnabled: true,
       defaultBranchCount: 2,
       defaultZoomView: 'compact',
@@ -110,7 +110,7 @@ return {
       const laneRatio = Array.isArray(p.laneRatio) && p.laneRatio.length === 3 ? p.laneRatio.map(Number) : []
       const validLaneRatio = laneRatio.every((item) => Number.isInteger(item) && item >= 10 && item <= 80 && item % 5 === 0) && laneRatio.reduce((sum, item) => sum + item, 0) === 100
       return {
-        keepOpenOnSessionSwitch: p.keepOpenOnSessionSwitch !== false,
+        autoOpenOnSessionSwitch: typeof p.autoOpenOnSessionSwitch === 'boolean' ? p.autoOpenOnSessionSwitch : p.keepOpenOnSessionSwitch !== false,
         zoomEnabled: p.zoomEnabled !== false,
         defaultBranchCount: branchCount === 3 || branchCount === 4 ? branchCount : 2,
         defaultZoomView: p.defaultZoomView === 'detail' || p.defaultZoomView === 'map' ? p.defaultZoomView : 'compact',

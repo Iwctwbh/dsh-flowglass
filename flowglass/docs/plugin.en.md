@@ -12,6 +12,8 @@ Open **Flowglass** from the right sidebar. Select a node to inspect its input, o
 
 Use the settings below to adjust font sizes, refresh behavior, default views, and display rules. Preferences are saved in this browser. Session content and tool output keep their original language.
 
+Under **Behavior & concurrent tasks**, turn off **Open Flowglass by default when switching sessions** to stop opening it automatically when selecting another session. You can still open it manually from the right sidebar. Existing tabs are kept.
+
 The interface follows the Harness language setting and supports English and Chinese. Switching language updates open panels and tab titles. Plugin descriptions and this document also follow the Harness language setting.
 
 ## Installation and updates
