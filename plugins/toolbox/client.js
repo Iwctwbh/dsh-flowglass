@@ -1583,7 +1583,9 @@ return {
           while (base.parentElement && base.parentElement !== root) base = base.parentElement
           if (base.parentElement !== root) return false
           const family = Array.prototype.filter.call(root.children, (el) => el.matches && el.matches(NAV_FAMILY_SEL))
-          const anchor = family.length > 0 ? family[family.length - 1].nextElementSibling : base.nextElementSibling
+          const candidate = family.length > 0 ? family[family.length - 1].nextElementSibling : base.nextElementSibling
+          // insertBefore only accepts direct children of its insertion parent (#5).
+          const anchor = candidate && candidate.parentElement === root ? candidate : null
           root.insertBefore(entry, anchor)
         }
         return true

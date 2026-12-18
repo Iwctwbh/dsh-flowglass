@@ -29,6 +29,8 @@ Flowglass 是本仓库的默认产品和默认构建目标，当前版本 `0.7.4
 
 要求 DeepSeek Harness `0.1.5-rc.1` 或更高；已适配 `0.1.7-alpha.2` 的子代理投影读取，并为 `0.2.0-rc.2` 更新安装兼容声明。`0.2.0-rc.2` 的真实页面验收仍需在宿主中完成。
 
+开发版已加入 Desktop `0.3.0-rc.4` 兼容声明，并通过实际安装包的兼容检查器、Cordis/Typert Host 加载与合成会话面板验证；未使用版本豁免。可运行 `node scripts/test-desktop-compat.cjs` 复验（默认读取 Windows 当前用户的 Desktop 安装，也支持 `DSH_DESKTOP_EXE` / `DSH_INSTALL_ROOT`）。侧栏嵌套节点及 #5 的防重复插入回归由 `node scripts/test-sidebar-entry.mjs` 覆盖。完整桌面交互仍需人工试用。
+
 使用 DSH `0.2.0-rc.2` 时，请安装 `dsh-flowglass@0.7.4` 或更新版本；`0.7.3` 的 peer 声明会被 rc.2 拒绝。
 
 ### 方式一：Harness 插件管理器（推荐）

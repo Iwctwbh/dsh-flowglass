@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 支持 DeepSeek Desktop 0.3.0-rc.4：更新 Flowglass peer 范围，并增加使用已安装 Desktop 实际 Cordis/Typert 模块及兼容检查器的只读探针。
+- 为 #5 补齐 insertBefore 锚点父节点校验和嵌套侧栏回归测试，覆盖相邻插件入口、重渲染恢复及 MutationObserver 不重复插入。
 - 新版 Harness 从右侧栏「开始」页或「更多工具」打开流镜，原生右侧栏接管后移除左侧重复入口；补齐 guide 条目的稳定 ID，兼容菜单固定/取消固定。
 - 修复旧宿主回退入口在新版侧栏容器下被追加到头像下方的问题，并保留重渲染恢复和插件卸载清理。
 
