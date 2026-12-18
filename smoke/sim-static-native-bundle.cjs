@@ -176,7 +176,7 @@ const check = (label, cond, detail) => {
   check('selfview 模型工具改走原生 tools service',
     selfviewHost.includes("from '@deepseek-ai/dsh-tools'")
       && selfviewHost.includes("ctx.get('tools')")
-      && selfviewPkg.peerDependencies['@deepseek-ai/dsh-tools'] === '^0.1.5-rc.1 || ^0.1.6-alpha.2 || ^0.1.7-alpha.2')
+      && selfviewPkg.peerDependencies['@deepseek-ai/dsh-tools'] === '^0.1.5-rc.1 || ^0.1.6-alpha.2 || ^0.1.7-alpha.2 || ^0.2.0-rc.2 || ^0.2.0-rc.3 || ^0.3.0-rc.4')
 
   const allToolboxFeatures = ['jira', 'git', 'files', 'flow', 'flowedit', 'trace', 'http', 'ports', 'calc', 'usage', 'prompt', 'context', 'aiassist', 'tools', 'search', 'lineage', 'aiusage', 'quota', 'selfview']
   const largeBuilt = buildBundle(loader, {

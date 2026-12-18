@@ -1,7 +1,7 @@
 {
   "bundleId": "flow",
   "packageName": "dsh-flowglass",
-  "version": "0.7.5",
+  "version": "0.7.6",
   "displayName": "流镜",
   "mode": "native-static",
   "dynamicApprovalRequired": false,

@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.7.6 - 2026-12-19
+
+- 新增切换会话时默认打开流镜的设置，保留旧版关闭偏好。
+- 补齐插件简介、详情文档和已有原生标签的中英文切换。
+- 同步重建发布 Flowglass 与包含 19 个功能的 Dynamic Toolbox。
 
 - 支持 DeepSeek Desktop 0.3.0-rc.4：更新 Flowglass peer 范围，并增加使用已安装 Desktop 实际 Cordis/Typert 模块及兼容检查器的只读探针。
 - 为 #5 补齐 insertBefore 锚点父节点校验和嵌套侧栏回归测试，覆盖相邻插件入口、重渲染恢复及 MutationObserver 不重复插入。

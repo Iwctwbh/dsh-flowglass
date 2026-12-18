@@ -4,7 +4,7 @@
 
 ![Flowglass UX 改造：并发任务概览（脱敏 fixture）](docs/screenshots/flowglass-ux-overview-1440.png)
 
-Flowglass 是本仓库的默认产品和默认构建目标，当前版本 `0.7.5`。它是原生静态 Host/Client 插件，不使用 `dynamicCordisRunner`，也不产生 `dyn/*`。0.7.0 同步重构并发布了独立的原生静态 `dsh-dynamic-toolbox`，各工具以可拆分的 Host feature 直接挂载。
+Flowglass 是本仓库的默认产品和默认构建目标，当前版本 `0.7.6`。它是原生静态 Host/Client 插件，不使用 `dynamicCordisRunner`，也不产生 `dyn/*`。0.7.0 同步重构并发布了独立的原生静态 `dsh-dynamic-toolbox`，各工具以可拆分的 Host feature 直接挂载。
 
 界面通过 i18next 跟随 Harness 语言设置（无宿主语言服务时回退到浏览器语言）：`en` / `en-*` 使用英文，其余语言默认中文，无手动切换。中英文文案独立维护于 `locales/zh.json` 和 `locales/en.json`，详见 [i18n 维护与构建说明](docs/i18n.md)。
 
@@ -41,10 +41,10 @@ Flowglass 是本仓库的默认产品和默认构建目标，当前版本 `0.7.5
 
 | 输入 | 示例 |
 | --- | --- |
-| npm 包名 | `dsh-flowglass@0.7.5` |
+| npm 包名 | `dsh-flowglass@0.7.6` |
 | GitHub 仓库地址 | `https://github.com/Iwctwbh/dsh-flowglass` |
 | 本地插件目录 | `C:\work\dsh-flowglass` |
-| 本地 tarball | `C:\work\dsh-flowglass-0.7.5.tgz` |
+| 本地 tarball | `C:\work\dsh-flowglass-0.7.6.tgz` |
 
 点击「安装」，安装完成后选择「启用」。插件管理器会先读取包的名称、版本和说明，再执行安装；本地插件代码会以当前用户权限运行，请只安装可信来源。
 
@@ -52,20 +52,20 @@ Flowglass 是本仓库的默认产品和默认构建目标，当前版本 `0.7.5
 
 ```powershell
 # npm，推荐固定版本
-dsh plugin --profile web add dsh-flowglass@0.7.5
+dsh plugin --profile web add dsh-flowglass@0.7.6
 
 # GitHub，建议固定 tag 或 commit
-dsh plugin --profile web add github:Iwctwbh/dsh-flowglass#v0.7.5
+dsh plugin --profile web add github:Iwctwbh/dsh-flowglass#v0.7.6
 
 # 本地目录或 tarball
 dsh plugin --profile web add C:\work\dsh-flowglass
-dsh plugin --profile web add C:\work\dsh-flowglass-0.7.5.tgz
+dsh plugin --profile web add C:\work\dsh-flowglass-0.7.6.tgz
 ```
 
 升级或卸载：
 
 ```powershell
-dsh plugin --profile web add dsh-flowglass@0.7.5
+dsh plugin --profile web add dsh-flowglass@0.7.6
 dsh plugin --profile web remove dsh-flowglass
 ```
 
@@ -126,7 +126,7 @@ Flowglass 按以下顺序选择承载面，同一时刻只启用一条路径：
 
 ```powershell
 node make-payloads.mjs
-node scripts/build-toolbox-bundle.mjs --flow --version 0.7.5 --repo-dir flowglass --clean
+node scripts/build-toolbox-bundle.mjs --flow --version 0.7.6 --repo-dir flowglass --clean
 node scripts/verify-generated.mjs
 node scripts/verify-bundle.mjs dist/toolbox-bundles/flow --pack
 node smoke.mjs
@@ -151,7 +151,7 @@ pnpm dsh web --no-open --port 3080
 另开终端构建并安装本地 Flowglass（在本仓库根目录执行）：
 
 ```powershell
-node scripts/build-toolbox-bundle.mjs --flow --version 0.7.5 --repo-dir flowglass --clean
+node scripts/build-toolbox-bundle.mjs --flow --version 0.7.6 --repo-dir flowglass --clean
 node scripts/verify-bundle.mjs dist/toolbox-bundles/flow --pack
 New-Item -ItemType Directory -Path .scratch -Force | Out-Null
 $flowglassPackage = npm pack ./dist/toolbox-bundles/flow --pack-destination .scratch
@@ -165,7 +165,7 @@ dsh plugin --profile web add (Join-Path (Resolve-Path .scratch).Path $flowglassP
 本仓库也提供独立的完整工具箱 `dsh-dynamic-toolbox`，包含 Jira、Git、文件、HTTP、AI 助手等工具。它不是 Flowglass 的运行前置：
 
 ```powershell
-dsh plugin --profile web add dsh-dynamic-toolbox@0.7.3
+dsh plugin --profile web add dsh-dynamic-toolbox@0.7.6
 ```
 
 相关文档：[`dynamic-toolbox/README.md`](dynamic-toolbox/README.md)、[`REBUILD.md`](REBUILD.md)、[`PLUGIN-DEV.md`](PLUGIN-DEV.md)。

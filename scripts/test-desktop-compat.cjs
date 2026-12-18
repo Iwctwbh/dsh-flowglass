@@ -37,6 +37,10 @@ const check = (label, value) => { assert.ok(value, label); fs.writeSync(1, 'PASS
   const built = buildBundle(makeSourceLoader(pathToFileURL(rootDir + path.sep)), { features: ['flow'], version: rootManifest.version })
   check('native bundle builds', built.ok)
   const manifest = JSON.parse(built.files.get('package.json'))
+  const toolboxManifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'dynamic-toolbox/package.json')))
+  check('Desktop accepts the complete Toolbox manifest without exemptions', !boot.evaluatePluginCompatibility(toolboxManifest, {}, runtimeVersion))
+  const modelTools = await load('dsh-tools')
+  check('Desktop supplies the Toolbox model tool factory', typeof modelTools.defineTool === 'function')
   check('Desktop accepts generated and repository manifests without exemptions',
     !boot.evaluatePluginCompatibility(manifest, {}, runtimeVersion) && !boot.evaluatePluginCompatibility(rootManifest, {}, runtimeVersion))
   const oldManifest = { ...manifest, peerDependencies: { '@deepseek-ai/dsh-typert-protocol': '^0.2.0-rc.2' } }

@@ -52,8 +52,8 @@ export const renderPackageJson = ({ packageName, version, description, bundleId,
   peerDependencies: {
     // Host 半的 lib/index.js 直接 import 该协议包（TypertRemoteService/Remote），
     // 由宿主 Harness 提供实体；Flowglass 已核对 Desktop 0.3.0-rc.4 的接入面。
-    '@deepseek-ai/dsh-typert-protocol': '^0.1.5-rc.1 || ^0.1.6-alpha.2 || ^0.1.7-alpha.2' + (bundleId === 'flow' ? ' || ^0.2.0-rc.2 || ^0.2.0-rc.3 || ^0.3.0-rc.4' : ''),
-    ...(hasModelTools ? { '@deepseek-ai/dsh-tools': '^0.1.5-rc.1 || ^0.1.6-alpha.2 || ^0.1.7-alpha.2' } : {}),
+    '@deepseek-ai/dsh-typert-protocol': '^0.1.5-rc.1 || ^0.1.6-alpha.2 || ^0.1.7-alpha.2 || ^0.2.0-rc.2 || ^0.2.0-rc.3 || ^0.3.0-rc.4',
+    ...(hasModelTools ? { '@deepseek-ai/dsh-tools': '^0.1.5-rc.1 || ^0.1.6-alpha.2 || ^0.1.7-alpha.2 || ^0.2.0-rc.2 || ^0.2.0-rc.3 || ^0.3.0-rc.4' } : {}),
     ...(bundleId === 'flow' ? {
       '@deepseek-ai/dsh-client-ui-primitives': '^0.1.5-rc.1 || ^0.1.6-alpha.2 || ^0.1.7-alpha.2 || ^0.2.0-rc.2 || ^0.2.0-rc.3 || ^0.3.0-rc.4',
       'dsh-better-sidebar': '>=0.19.0',
