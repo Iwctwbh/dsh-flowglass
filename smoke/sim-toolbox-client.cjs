@@ -153,10 +153,11 @@ const makeLocalStorage = (init) => {
 }
 
 const evalClient = (src, extra) => {
-  const fn = new Function('ctx', 'React', 'host', 'styles', 'console', 'document', 'MutationObserver', 'localStorage',
+  // 0.7.5 起 UI 语言跟随浏览器语言；仿真默认钉中文（navigator 由参数注入，避免读到 Node 全局 en-US）
+  const fn = new Function('ctx', 'React', 'host', 'styles', 'console', 'document', 'MutationObserver', 'localStorage', 'navigator',
     'return (async () => {\n' + src + '\n})()')
   return fn(extra.ctx, React, extra.host || { call: async () => ({ ok: false }) }, extra.styles, console,
-    extra.document, extra.MutationObserver, extra.localStorage)
+    extra.document, extra.MutationObserver, extra.localStorage, extra.navigator || { language: 'zh-CN' })
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 15))
@@ -451,7 +452,7 @@ const tick = () => new Promise((r) => setTimeout(r, 15))
         && src.indexOf("document.createElement('button')") >= 0
         && src.indexOf("head.insertBefore(previewButton, copy || null)") >= 0)
     check('详情复制按钮保持 SVG 图标，反馈只更新 title 与 aria-label',
-      src.indexOf("btn.setAttribute('title', ok ? '已复制' : '复制失败')") >= 0
+      src.indexOf("btn.setAttribute('title', ok ? i18nText('ui.copied') : i18nText('ui.copyFailed2'))") >= 0
         && src.indexOf("btn.textContent = ok ? '已复制' : '复制失败'") < 0)
     check('框选图标栏位于 Zoom 上方，计数使用圆形描边', css.indexOf('.tb-flow-zoom-float.with-selection{bottom:14px}') >= 0
       && css.indexOf('.tb-flow-selection-bar{bottom:54px') >= 0 && css.indexOf('.tb-flow-selection-count{width:24px;height:24px;padding:0') >= 0)
@@ -531,7 +532,7 @@ const tick = () => new Promise((r) => setTimeout(r, 15))
         && src.indexOf('合并回写而非覆盖') >= 0 && src.indexOf('indexById') >= 0
         && src.indexOf('merged.slice(-20)') >= 0
         && src.indexOf('const deferFlowNavigationRender') >= 0
-        && src.indexOf('if (!deferFlowNavigationRender) {') >= 0
+        && src.indexOf('if (!deferFlowNavigationRender && requestLanguage === TB_UI_LANG) {') >= 0
         && src.indexOf('if ((isFlowFollow || keepNativeFlowOpen) && nativeOpenTab)') >= 0
         && css.indexOf('.fl-zoom-history-drawer{') >= 0 && css.indexOf('.fl-history-node{') >= 0 && css.indexOf('.fl-zoom-current-session{') >= 0
         && css.indexOf('.fl-history-toggle{') >= 0
@@ -587,7 +588,7 @@ const tick = () => new Promise((r) => setTimeout(r, 15))
         && css.indexOf('.tb-flow-bring-popup::before,.fl-info-pop::before,.fl-zoom-add-pop::before{') >= 0
         && css.indexOf('.fl-info:hover .fl-info-pop,.fl-info:focus .fl-info-pop{display:block;animation:jrDrawerUp .12s ease-out}') >= 0)
     check('并发会话标题带任务/分支序号/模型指向，历史树位于右侧；拓扑不写死进标题（由 zoomTopology 按轮次现算）',
-      src.indexOf('zoomBranchTitle') >= 0 && src.indexOf("' · 分支 '") >= 0
+      src.indexOf('zoomBranchTitle') >= 0 && src.indexOf("i18nText('ui.branch')") >= 0
         && src.indexOf("' 轮 · ' + spec.length + '→'") < 0
         && src.indexOf("' 轮 · 1→' + targetCount") < 0
         && src.indexOf("轮分支 1→'") < 0 && src.indexOf("轮并发 ' + spec.length") < 0
@@ -816,6 +817,38 @@ const tick = () => new Promise((r) => setTimeout(r, 15))
         && src.indexOf('String(delta).slice(0, room)') >= 0)
     check('面板 RPC 契约透传 live（registry 同步见 sim-flow）', src.indexOf('live && typeof live === \'object\'') >= 0
       || read('shared/registry.js').indexOf('call.live') >= 0)
+  }
+
+  // —— 路径 E：浏览器语言 en → 英文界面（0.7.5 双语） ——
+  {
+    check('E: Client 使用宿主语言检测和固定 i18next 翻译器', src.includes('TOOLBOX_I18N.createClientLanguage(')
+      && src.includes('TOOLBOX_I18N.translator(TB_UI_LANG)'))
+    const flowSrc = 'const TOOLBOX_RUNTIME_OVERRIDES = { bundleId: \'flow\', displayName: \'流镜\' }\n' + src
+    const slots = makeSlots()
+    const ctx = makeCtx(); ctx.slotsFor = slots
+    const definitions = []
+    let activeLocale = 'en'
+    const localeListeners = new Set()
+    ctx.services.locale = { getSnapshot: () => ({ active: activeLocale }), subscribe: fn => { localeListeners.add(fn); return () => localeListeners.delete(fn) } }
+    ctx.services.sidebarRightTabs = { register(def) { definitions.push(def); return () => { const i = definitions.indexOf(def); if (i >= 0) definitions.splice(i, 1) } } }
+    ctx.services.sidebarRight = { openTab() {} }
+    const impl = await evalClient(flowSrc, { ctx, styles: { insert() { return () => {} } }, localStorage: makeLocalStorage({}), navigator: { language: 'zh-CN' } })
+    impl.apply(ctx)
+    ctx.runInject()
+    const def = definitions[0]
+    check('E: 宿主英文覆盖中文浏览器，官方 Tab 标题显示 Flowglass',
+      Boolean(def) && def.title() === 'Flowglass' && def.guide[0].title() === 'Flowglass')
+    slots.activateAll()
+    const titleSlot = slots.registrations.find(row => row.entry.name === 'sidebar.right.pane.tab.title')
+    hookCells = []
+    check('E: 已存储中文标题的标签通过标题 Slot 显示英文', Boolean(titleSlot) && renderHooked(titleSlot.component, {}) === 'Flowglass')
+    activeLocale = 'zh'; localeListeners.forEach(fn => fn())
+    check('E: 宿主语言切换后原生标题同步中文', def.title() === '流镜' && def.guide[0].title() === '流镜')
+    hookCells = []
+    check('E: 标题 Slot 跟随宿主切换为中文', renderHooked(titleSlot.component, {}) === '流镜')
+    check('E: 英文面板请求携带 lang="en"', src.indexOf('lang: TB_UI_LANG') >= 0
+      && read('shared/registry.js').indexOf("call.lang === 'en'") >= 0)
+    for (const dis of ctx.teardowns) dis()
   }
 
   console.log(failures ? ('\n共 ' + failures + ' 项失败') : '\n全部通过')

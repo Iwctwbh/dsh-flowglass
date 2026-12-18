@@ -26,6 +26,14 @@ const check = (label, value) => { assert.ok(value, label); fs.writeSync(1, 'PASS
   const { buildBundle } = await import('../build/build-bundle.mjs')
   const { makeSourceLoader } = await import('../build/source-loader.mjs')
   const rootManifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json')))
+  const metadata = boot.readPluginMeta('dsh-flowglass', pathToFileURL(path.join(rootDir, 'package.json')).href)
+  check('Desktop reads bilingual plugin descriptions through exported locale resources',
+    !metadata.error && metadata.description.en.startsWith('Visualize') && metadata.description.zh.startsWith('可视化'))
+  const detail = await load('dsh-plugin-detail')
+  for (const language of ['en', 'zh']) {
+    const document = await detail.readPackageDocument(detail.localFiles(rootDir, 'fixture'), '', detail.languageChain(language), 1024 * 1024)
+    check('Desktop selects localized plugin detail: ' + language, document.path === 'docs/plugin.' + language + '.md' && document.origin === 'locale')
+  }
   const built = buildBundle(makeSourceLoader(pathToFileURL(rootDir + path.sep)), { features: ['flow'], version: rootManifest.version })
   check('native bundle builds', built.ok)
   const manifest = JSON.parse(built.files.get('package.json'))

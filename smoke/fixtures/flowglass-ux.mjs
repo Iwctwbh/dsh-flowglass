@@ -29,7 +29,7 @@ const subagent = [...normal.slice(0, 3), call(4, 'subagent', 'child-demo', { des
 const retry = [user(1, '重试一次失败的生成。'), event(2, 'turn/start', { turn: 1 }), event(3, 'step/start', { turn: 1, step: 1 }), event(4, 'assistant/attempt', { turn: 1, step: 1, stream: [{ type: 'chunk', time: 1800000000400, chunk: { type: 'finish', reason: { kind: 'error', failure: { code: 'FIXTURE_RETRY', message: '模拟暂时不可用' } } } }] }), event(5, 'llm/retry', { retryId: 'fixture-retry', turn: 1, step: 1, retry: 1, maxRetries: 3, delayMs: 60000, failure: { code: 'FIXTURE_RETRY', message: '模拟暂时不可用' } })]
 export const fixtureNames = ['empty', 'normal', 'running', 'failed', 'retry', 'subagent', 'long', 'concurrent', 'compare', 'map', 'detail', 'composer']
 
-export async function createFixtureRenderer({ ref = '' } = {}) {
+export async function createFixtureRenderer({ ref = '', lang = 'zh' } = {}) {
   const sourceHashes = {}
   const read = (relative) => {
     const source = ref
@@ -61,18 +61,20 @@ export async function createFixtureRenderer({ ref = '' } = {}) {
     },
     on() {}, effect() {}, interval(fn) { try { fn() } catch {} return () => {} }, timeout() { return () => {} },
   }
-  const source = ['shared/runtime.js', 'shared/host.js', 'plugins/flow/tool.js'].map(read).join('\n')
+  const flowSource = read('plugins/flow/tool.js')
+  const source = (flowSource.includes('TOOLBOX_I18N') ? ['shared/i18n.js'] : [])
+    .concat(['shared/runtime.js', 'shared/host.js']).map(read).concat(flowSource).join('\n')
   const plugin = await new Function('ctx', 'harness', 'console', 'return (async () => {\n' + source + '\n})()')(ctx, undefined, console)
   await plugin.apply(ctx)
   if (!handler) throw new Error('Actual Host did not register flow handler')
   return {
     css, sourceHashes,
     sessionRows: Object.fromEntries(Object.entries(headers).map(([id, header]) => [id, { ...header, live: isRunning(id), isRunning: isRunning(id) }])),
-    dispatch: (request) => handler({ action: '', fields: {}, state: null, root, session: 'normal', ...request }),
+    dispatch: (request) => handler({ action: '', fields: {}, state: null, root, session: 'normal', lang, ...request }),
     async render(name) {
       if (!fixtureNames.includes(name)) throw new Error('Unknown fixture: ' + name)
       const session = ['concurrent', 'compare', 'map', 'detail', 'composer'].includes(name) ? 'normal' : name
-      const request = { action: '', fields: {}, state: null, root, session }
+      const request = { action: '', fields: {}, state: null, root, session, lang }
       let output = await handler(request)
       if (['concurrent', 'compare', 'map', 'composer'].includes(name)) {
         output = await handler({ ...request, action: 'fzoom', state: output.state })

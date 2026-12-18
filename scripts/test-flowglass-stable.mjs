@@ -13,7 +13,7 @@ for (const candidate of candidates) { try { modulePath = require.resolve(candida
 if (!playwright) throw new Error('Set PLAYWRIGHT_MODULE_PATH to an existing Playwright installation; this test does not install dependencies.')
 const dependencyRequire = createRequire(modulePath)
 const dependencySource = (name, file) => fs.readFileSync(path.join(path.dirname(dependencyRequire.resolve(name + '/package.json')), file), 'utf8')
-const source = fs.readFileSync(path.join(root, 'plugins/toolbox/flow-stable.js'), 'utf8')
+const source = ['shared/i18n.js', 'plugins/toolbox/flow-stable.js'].map(file => fs.readFileSync(path.join(root, file), 'utf8')).join('\n')
 const renderer = await createFixtureRenderer()
 const composer = (await renderer.render('composer')).html
 const detail = (await renderer.render('detail')).html

@@ -1,6 +1,6 @@
 {
   "name": "dsh-flowglass",
-  "version": "0.7.4",
+  "version": "0.7.5",
   "description": "可视化会话执行流、工具调用、子代理与多会话并发分支。",
   "type": "module",
   "main": "./flowglass/lib/index.js",
@@ -8,7 +8,8 @@
     ".": "./flowglass/lib/index.js",
     "./client": "./flowglass/lib/client.js",
     "./remote": "./flowglass/lib/remote.js",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./locale/*": "./locale/*"
   },
   "repository": {
     "type": "git",
@@ -41,6 +42,8 @@
     }
   },
   "files": [
+    "locale/*.json",
+    "docs/plugin.*.md",
     "flowglass/lib/**",
     "flowglass/manifest.json",
     "flowglass/BUILDINFO.json",
@@ -54,8 +57,8 @@
     "node": ">=22.19"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-typert-protocol": "^0.1.5-rc.1 || ^0.1.6-alpha.2 || ^0.1.7-alpha.2 || ^0.2.0-rc.2 || ^0.3.0-rc.4",
-    "@deepseek-ai/dsh-client-ui-primitives": "^0.1.5-rc.1 || ^0.1.6-alpha.2 || ^0.1.7-alpha.2 || ^0.2.0-rc.2 || ^0.3.0-rc.4",
+    "@deepseek-ai/dsh-typert-protocol": "^0.1.5-rc.1 || ^0.1.6-alpha.2 || ^0.1.7-alpha.2 || ^0.2.0-rc.2 || ^0.2.0-rc.3 || ^0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-primitives": "^0.1.5-rc.1 || ^0.1.6-alpha.2 || ^0.1.7-alpha.2 || ^0.2.0-rc.2 || ^0.2.0-rc.3 || ^0.3.0-rc.4",
     "dsh-better-sidebar": ">=0.19.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
@@ -64,5 +67,15 @@
     "dsh-better-sidebar": {
       "optional": true
     }
+  },
+  "devDependencies": {
+    "acorn": "8.19.2",
+    "esbuild": "0.28.2",
+    "i18next": "27.2.15"
+  },
+  "scripts": {
+    "build:i18n": "node scripts/build-i18n.mjs",
+    "check:i18n": "node scripts/build-i18n.mjs --check",
+    "test:i18n": "node smoke/sim-i18n.cjs"
   }
 }

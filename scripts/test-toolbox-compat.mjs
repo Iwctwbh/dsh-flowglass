@@ -37,7 +37,7 @@ const subprocess = { spawn({ stdio }) {
 const registry = { register(descriptor, handler) { handlers[descriptor.id] = handler; return () => { delete handlers[descriptor.id] } } }
 const ctx = { get(name) { if (name === 'toolboxRegistry') return registry; if (name === 'subprocess') return subprocess; if (name === 'sandboxPolicy') return { workspaceRoot: root }; return undefined }, on() {}, effect() {}, interval(fn) { try { fn() } catch {} return () => {} }, timeout() { return () => {} } }
 for (const id of ['calc', 'http']) {
-  const source = ['shared/runtime.js', 'shared/host.js', `plugins/${id}/tool.js`].map(loader.read).join('\n')
+  const source = ['shared/i18n.js', 'shared/runtime.js', 'shared/host.js', `plugins/${id}/tool.js`].map(loader.read).join('\n')
   const plugin = await new Function('ctx', 'harness', 'console', 'return (async () => {\n' + source + '\n})()')(ctx, undefined, console)
   await plugin.apply(ctx)
   assert.equal(typeof handlers[id], 'function')

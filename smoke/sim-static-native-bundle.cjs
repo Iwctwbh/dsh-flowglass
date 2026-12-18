@@ -36,12 +36,12 @@ const check = (label, cond, detail) => {
       && pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-sidebar-right')
       && !pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-runtime'))
   check('Host Typert 协议声明为 peer（含 0.3.0-rc.4）',
-    pkg.peerDependencies['@deepseek-ai/dsh-typert-protocol'] === '^0.1.5-rc.1 || ^0.1.6-alpha.2 || ^0.1.7-alpha.2 || ^0.2.0-rc.2 || ^0.3.0-rc.4')
+    pkg.peerDependencies['@deepseek-ai/dsh-typert-protocol'] === '^0.1.5-rc.1 || ^0.1.6-alpha.2 || ^0.1.7-alpha.2 || ^0.2.0-rc.2 || ^0.2.0-rc.3 || ^0.3.0-rc.4')
   check('Flow 包声明 optional better-sidebar peer（>=0.19）',
     pkg.peerDependencies['dsh-better-sidebar'] === '>=0.19.0'
       && pkg.peerDependenciesMeta['dsh-better-sidebar'].optional === true)
   check('Flow 包声明官方 Markdown renderer 与 portal peer',
-    pkg.peerDependencies['@deepseek-ai/dsh-client-ui-primitives'] === '^0.1.5-rc.1 || ^0.1.6-alpha.2 || ^0.1.7-alpha.2 || ^0.2.0-rc.2 || ^0.3.0-rc.4'
+    pkg.peerDependencies['@deepseek-ai/dsh-client-ui-primitives'] === '^0.1.5-rc.1 || ^0.1.6-alpha.2 || ^0.1.7-alpha.2 || ^0.2.0-rc.2 || ^0.2.0-rc.3 || ^0.3.0-rc.4'
       && pkg.peerDependencies['react-dom'] === '^18.3.1')
   const client = files.get('lib/client.js')
   const host = files.get('lib/index.js')
@@ -154,6 +154,9 @@ const check = (label, cond, detail) => {
   check('Flow 由静态 Host 直接注册', tools.ok && tools.tools.some((tool) => tool.id === 'flow'), JSON.stringify(tools))
   const panel = await remote.panel({ root: 'D:/work/native', session: 's1', tool: 'flow', action: '', fields: {}, state: null })
   check('原生 Remote panel 可渲染 Flow', panel && panel.ok === true && typeof panel.html === 'string' && panel.html.includes('data-flow'), JSON.stringify(panel).slice(0, 300))
+  const bilingualPanels = await Promise.all(['en', 'zh'].map(lang => remote.panel({ root: 'D:/work/native', session: 's1', tool: 'flow', action: '', fields: {}, state: null, lang })))
+  check('原生 Remote 并发透传语言并保持中英文隔离', bilingualPanels[0].ok && bilingualPanels[0].html.includes('aria-current="page">Current session')
+    && bilingualPanels[1].ok && bilingualPanels[1].html.includes('aria-current="page">当前会话'))
   const sessionInfo = await remote.sessionInfo({ session: 's1' })
   check('原生 Remote sessionInfo 可解析 cwd', sessionInfo.ok && sessionInfo.cwd === 'D:/work/native')
   const coldInfo = await remote.sessionInfo({ session: 'cold-session' })

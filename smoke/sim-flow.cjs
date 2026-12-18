@@ -309,7 +309,7 @@ const countCards = (html, marker) => (html.match(new RegExp(marker.replace(/[.*+
   // product encapsulation or depending on the log reader's own caching policy.
   const flowSource = read('plugins/flow/tool.js').replace('    const nodeKeyOf =',
     '    ctx.__projectionTest = { projectFlowItems, durableProjectionCache }\n    const nodeKeyOf =')
-  const src = read('shared/runtime.js') + '\n' + read('shared/host.js') + '\n' + flowSource
+  const src = read('shared/i18n.js') + '\n' + read('shared/runtime.js') + '\n' + read('shared/host.js') + '\n' + flowSource
   const plugin = await new Function('ctx', 'harness', 'console', 'return (async () => {\n' + src + '\n})()')(ctx, undefined, console)
   await plugin.apply(ctx)
   const h = handlers.flow

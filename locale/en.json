@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Flowglass",
+    "description": "Visualize conversation flow, tool calls, subagents, and concurrent session branches.",
+    "detail": "docs/plugin.en.md"
+  }
+}

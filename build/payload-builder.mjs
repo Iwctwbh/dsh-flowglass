@@ -148,6 +148,7 @@ return {
 // shared/runtime.js 永远第一：业务实现只读 TOOLBOX_RUNTIME，动态模式取默认值（与历史行为一致）
 export const hostImplFiles = (entry) =>
   [RUNTIME]
+    .concat(entry.key === 'flow' ? ['shared/i18n.js'] : [])
     .concat(entry.sharedRegistry ? [REGISTRY] : [])
     .concat(entry.sharedHost === false ? [] : [SHARED_HOST])
     .concat(entry.hostFiles || [])

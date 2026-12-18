@@ -20,15 +20,22 @@ const renderer = await createFixtureRenderer()
 const browser = await playwright.chromium.launch({ headless: true })
 const page = await browser.newPage({ viewport: { width: 1120, height: 960 }, acceptDownloads: true })
 const errors = [], calls = []
+let holdSearch = false, releaseSearch
 page.on('pageerror', (error) => errors.push(String(error)))
 let checks = 0
 const check = (label, result) => { assert.equal(result, true, label); checks++; console.log('PASS | ' + label) }
 try {
   await page.route('http://flowglass.test/**', (route) => route.fulfill({ contentType: 'text/html', body: documentFor('', '', { width: 960 }) }))
   await page.exposeFunction('fixtureRpc', async (name, request = {}) => {
-    calls.push({ name, action: request.action })
+    calls.push({ name, action: request.action, lang: request.lang })
     if (name.endsWith('/tools')) return { ok: true, tools: [{ id: 'flow', label: '流镜', order: 2 }] }
-    if (name.endsWith('/panel')) return renderer.dispatch(request)
+    if (name.endsWith('/panel')) {
+      if (holdSearch && request.action === 'fsearch') {
+        holdSearch = false
+        await new Promise(resolve => { releaseSearch = resolve })
+      }
+      return renderer.dispatch(request)
+    }
     if (name.endsWith('/session-info')) return { ok: true, cwd: root, workspaceId: 'synthetic-workspace' }
     if (name.endsWith('/plugins')) return { ok: true, plugins: [], capabilities: { managePlugins: false, aiUsage: false, rebuildFromDisk: false } }
     throw new Error('Unexpected fixture RPC: ' + name)
@@ -41,6 +48,11 @@ try {
     localStorage.setItem('fixtureflow.drawer', JSON.stringify({ active: 'flow' }))
     localStorage.setItem('fixtureflow.flow.preferences', JSON.stringify({ refreshMs: 0, followSubagent: false }))
     const cleanups = [], registrations = {}
+    Object.defineProperty(navigator, 'language', { value: 'zh-CN', configurable: true })
+    let activeLanguage = 'en'
+    const localeListeners = new Set()
+    const locale = { getSnapshot: () => ({ active: activeLanguage }), subscribe: fn => { localeListeners.add(fn); return () => localeListeners.delete(fn) } }
+    window.setFixtureLanguage = language => { activeLanguage = language; localeListeners.forEach(fn => fn()) }
     const snapshot = { current: 'normal', ids: Object.keys(rows), byId: rows }
     const workspace = { items: [{ workspaceId: 'synthetic-workspace', cwd: root, sessionIds: snapshot.ids }], archivedSessionIds: [] }
     window.fixtureWrites = { prompts: [], creates: [], forks: [], drafts: {}, navigation: [], blobs: [] }
@@ -55,6 +67,7 @@ try {
     const ctx = {
       sessions,
       get(name) {
+        if (name === 'locale') return locale
         if (name === 'slots') return slots
         if (name === 'workspaces') return { list: { getSnapshot: () => workspace, subscribe: () => () => {} } }
         if (name === 'uiWorkspace') return { openSession: (target) => { window.fixtureWrites.navigation.push(target) } }
@@ -81,6 +94,15 @@ try {
   await page.locator('[data-flow-stable] .fl-node-open').first().waitFor()
   check('complete assembled Client Drawer mounts actual Host output', await page.locator('[data-flow-stable]').count() === 1)
   check('initial Client hooks produce no runtime exceptions', errors.length === 0)
+  await page.waitForFunction(() => document.querySelector('[aria-current="page"]')?.textContent === 'Current session')
+  check('Harness English overrides Chinese navigator language', calls.some(call => call.lang === 'en'))
+  await page.evaluate(() => window.setFixtureLanguage('zh'))
+  await page.waitForFunction(() => document.querySelector('[aria-current="page"]')?.textContent === '当前会话')
+  await page.evaluate(() => window.setFixtureLanguage('en'))
+  await page.waitForFunction(() => document.querySelector('[aria-current="page"]')?.textContent === 'Current session')
+  check('mounted panel switches both directions with polling disabled', true)
+  await page.evaluate(() => window.setFixtureLanguage('zh'))
+  await page.waitForFunction(() => document.querySelector('[aria-current="page"]')?.textContent === '当前会话')
   check('default Flowglass text scale matches Harness ordinary text', await page.locator('[data-dsh-toolbox-scope="flow"]').last().evaluate((element) => getComputedStyle(element).getPropertyValue('--tb-fs').trim() === '0.85'))
   const node = page.locator('[data-flow-main-card="8"]')
   await node.hover()
@@ -137,7 +159,16 @@ try {
   await page.locator('[data-flow-inspector]').waitFor({ state: 'detached' })
   await page.locator('.fl-query-bar>summary').click()
   await page.getByLabel('查找节点', { exact: true }).fill('配置读取成功')
+  holdSearch = true
   await page.locator('[data-action="fsearch"]').click()
+  for (let i = 0; i < 100 && !releaseSearch; i++) await page.waitForTimeout(10)
+  assert.ok(releaseSearch, 'interactive search is pending')
+  await page.evaluate(() => window.setFixtureLanguage('en'))
+  releaseSearch()
+  await page.waitForFunction(() => document.querySelector('[aria-current="page"]')?.textContent === 'Current session')
+  check('language refresh survives a pending interactive action', true)
+  await page.evaluate(() => window.setFixtureLanguage('zh'))
+  await page.waitForFunction(() => document.querySelector('[aria-current="page"]')?.textContent === '当前会话')
   await page.waitForFunction(() => document.querySelector('.fl-search-summary')?.textContent.includes('命中 1 项'))
   check('search uses actual Host matching through Client RPC', (await page.locator('.fl-search-summary').textContent()).includes('命中 1 项'))
   await page.locator('[data-action="fsearch-clear"]').click()

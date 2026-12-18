@@ -9,12 +9,32 @@ return {
   apply(ctx) {
     // ===== 命名空间（TOOLBOX_RUNTIME 由拼接的 shared/runtime.js 提供；动态默认=历史名称）=====
     const RT = TOOLBOX_RUNTIME
+    // Harness preference wins over the browser/OS language and stays reactive.
+    const uiLanguage = TOOLBOX_I18N.createClientLanguage(ctx, typeof navigator === 'undefined' ? null : navigator, typeof document === 'undefined' ? null : document)
+    ctx.effect(() => () => uiLanguage.dispose())
+    let TB_UI_LANG = uiLanguage.getSnapshot()
+    const i18nText = (key, values) => TOOLBOX_I18N.translator(TB_UI_LANG)(key, values)
+    const useUiLanguage = () => {
+      const [language, setLanguage] = React.useState(uiLanguage.getSnapshot)
+      React.useEffect(() => {
+        const sync = () => setLanguage(uiLanguage.getSnapshot())
+        const off = uiLanguage.subscribe(sync)
+        sync()
+        return off
+      }, [])
+      return language
+    }
+    const displayNameKeys = { '流镜': 'ui.flowglass', '工具箱': 'ui.toolbox' }
     // Full bundle names are useful for tooltips and accessibility, but they
     // are too long for the drawer/sidebar chrome. Keep the descriptive name
     // as the accessible label and use a compact visible label in the UI.
-    const fullDisplayName = String(RT.displayName || '工具箱')
-    const compactDisplayName = fullDisplayName.length > 24
-      ? '工具箱'
+    const readDisplayName = () => {
+      const name = String(RT.displayName || '工具箱')
+      return displayNameKeys[name] ? i18nText(displayNameKeys[name]) : name
+    }
+    let fullDisplayName = readDisplayName()
+    let compactDisplayName = fullDisplayName.length > 24
+      ? i18nText('ui.toolbox')
       : fullDisplayName
     // 原生 Flowglass bundle 注入 Harness 官方 Markdown renderer；其他静态合集与
     // 动态开发模式没有这两个词法绑定时保持纯文本详情，不改变 Toolbox 通用契约。
@@ -39,13 +59,20 @@ return {
     const FLOW_PREVIEW_ICON_HTML = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 8s2.3-4 6.5-4 6.5 4 6.5 4-2.3 4-6.5 4S1.5 8 1.5 8Z"></path><circle cx="8" cy="8" r="1.8"></circle></svg>'
     // DSH alpha.2 uses labels.code while the rc.2 primitive uses codeLabels.
     // Keep both shapes stable so the renderer can be shared across either host.
-    const FLOW_MARKDOWN_LABELS = Object.freeze({
-      code: Object.freeze({ copyLabel: '复制代码', copiedLabel: '已复制' }),
-      footnotes: '脚注',
+    const markdownLabels = () => Object.freeze({
+      code: Object.freeze({ copyLabel: i18nText('ui.copyCode'), copiedLabel: i18nText('ui.copied') }),
+      footnotes: i18nText('ui.footnotes'),
     })
+    let FLOW_MARKDOWN_LABELS = markdownLabels()
+    ctx.effect(() => uiLanguage.subscribe(() => {
+      TB_UI_LANG = uiLanguage.getSnapshot()
+      fullDisplayName = readDisplayName()
+      compactDisplayName = fullDisplayName.length > 24 ? i18nText('ui.toolbox') : fullDisplayName
+      FLOW_MARKDOWN_LABELS = markdownLabels()
+    }))
     // Stable React islands keep editable and readable DOM outside canvas HTML
     // replacement. The wire contract remains compatible with older consumers.
-    const { FlowStablePanel, clearFlowDraft } = createFlowStableRuntime(RT, React)
+    const { FlowStablePanel, clearFlowDraft } = createFlowStableRuntime(RT, React, () => TB_UI_LANG)
     // 进程级单例（bundle 级）：页面已有本 bundle 主实例的抽屉时，本会话 Client 半空转——避免重复注册
     // sidebar.footer.action / shell.overlay 造成双抽屉。marker 值为空格分隔的 bundleId 列表
     // （多 bundle 同进程各挂各的抽屉，互不抢占）；标记随 fiber 卸载只移除自己那一份。
@@ -76,7 +103,7 @@ return {
     // 子代理优先使用 Harness 的精确 address；新宿主先加载父会话投影，旧宿主刷新 catalog。
     const navigateHarnessSession = async (request) => {
       if (!request || !request.sessionId) return
-      if (!sessionsClient) throw new Error('sessions 服务不可用')
+      if (!sessionsClient) throw new Error(i18nText('ui.sessionsServiceUnavailable'))
       const target = String(request.sessionId)
       const parent = request.parentSessionId ? String(request.parentSessionId) : ''
       let navigationTarget = target
@@ -108,7 +135,7 @@ return {
         sessionsClient.openSubagent(navigationTarget)
         return
       }
-      if (typeof sessionsClient.open !== 'function') throw new Error('sessions.open 不可用')
+      if (typeof sessionsClient.open !== 'function') throw new Error(i18nText('ui.sessionsOpenUnavailable'))
       sessionsClient.open(target)
     }
 
@@ -1421,14 +1448,14 @@ return {
     const splitFlowRuleList = (value) => String(value || '').split(',').map((item) => item.trim()).filter(Boolean)
     const normalizeFlowRulesForStorage = (value) => {
       const rules = typeof value === 'string' ? JSON.parse(value || '[]') : value
-      if (!Array.isArray(rules) || rules.length > 24) throw new Error('显示规则必须是数组，最多 24 条')
+      if (!Array.isArray(rules) || rules.length > 24) throw new Error(i18nText('ui.presentationRulesMustBeAnArrayOfAtMost24'))
       return rules.map((rule, index) => {
-        if (!rule || typeof rule !== 'object' || Array.isArray(rule)) throw new Error('第 ' + (index + 1) + ' 条显示规则无效')
+        if (!rule || typeof rule !== 'object' || Array.isArray(rule)) throw new Error(i18nText('ui.invalidPresentationRule', { value: index + 1 }))
         const tools = Array.isArray(rule.tools) ? rule.tools.map(String).map((item) => item.trim()).filter(Boolean) : []
         const executables = Array.isArray(rule.executables) ? rule.executables.map(String).map((item) => item.trim()).filter(Boolean) : []
-        if (!tools.length || !executables.length) throw new Error('第 ' + (index + 1) + ' 条规则需要原始工具和可执行文件')
+        if (!tools.length || !executables.length) throw new Error(i18nText('ui.ruleNeedsRawToolsAndExecutables', { value: index + 1 }))
         const color = String(rule.color || '#81c784').toLowerCase()
-        if (!/^#[0-9a-f]{6}$/.test(color)) throw new Error('第 ' + (index + 1) + ' 条规则颜色无效')
+        if (!/^#[0-9a-f]{6}$/.test(color)) throw new Error(i18nText('ui.ruleHasAnInvalidColor', { value: index + 1 }))
         return {
           enabled: rule.enabled !== false,
           tools: [...new Set(tools)].slice(0, 8),
@@ -1455,10 +1482,10 @@ return {
       localStorage.setItem(FLOW_RULES_KEY, raw)
     }
     const writeFlowSettings = (preferences, rules) => {
-      if (!parseFlowLaneRatio(preferences && preferences.laneRatio)) throw new Error('三列宽度比例必须都是 10%–80% 的 5% 倍数，且合计 100%')
+      if (!parseFlowLaneRatio(preferences && preferences.laneRatio)) throw new Error(i18nText('ui.laneWidthsMustBeMultiplesOf5Between10And'))
       const nextPreferences = normalizeFlowPreferences(preferences)
       const nextRules = normalizeFlowRulesForStorage(rules)
-      if (typeof localStorage === 'undefined') throw new Error('当前浏览器不支持本地设置')
+      if (typeof localStorage === 'undefined') throw new Error(i18nText('ui.localSettingsAreNotSupportedInThisBrowser'))
       localStorage.setItem(FLOW_PREFERENCES_KEY, JSON.stringify(nextPreferences))
       localStorage.setItem(FLOW_RULES_KEY, JSON.stringify(nextRules))
       try { if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(FLOW_SETTINGS_EVENT)) } catch (e) {}
@@ -1519,6 +1546,7 @@ return {
     }
 
     function Entry(props) {
+      useUiLanguage()
       const isOpen = useOpenState()
       const sidebarActive = useIntegrationActive()
       // 侧栏集成提供自己的入口；两者都不可用时才显示固定面板入口。
@@ -1528,10 +1556,10 @@ return {
         {
           type: 'button',
           className: 'tb-entry' + (isOpen ? ' tb-entry-active' : ''),
-          title: fullDisplayName + '（工具集）',
+          title: fullDisplayName + i18nText('ui.toolbox2'),
           onClick: () => { store.toggle() },
         },
-        props.wide ? compactDisplayName : '箱',
+        props.wide ? compactDisplayName : i18nText('ui.box'),
       )
     }
 
@@ -1599,6 +1627,12 @@ return {
       const safeLabel = compactDisplayName.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
       entry.innerHTML = '<span class="tb-nav-icon">' + ENTRY_NAV_ICON + '</span><span class="tb-nav-label">' + safeLabel + '</span>'
       const iconEl = entry.querySelector('.tb-nav-icon') // 单工具时替换此图标为工具图标
+      const offLanguage = uiLanguage.subscribe(() => {
+        entry.setAttribute('aria-label', fullDisplayName)
+        entry.setAttribute('title', fullDisplayName)
+        const label = entry.querySelector('.tb-nav-label')
+        if (label) label.textContent = compactDisplayName
+      })
       sidebarIconEl = iconEl
       applySidebarIcon() // 补刷：Drawer 可能已在图标绑定前记录过单工具意图
       entry.addEventListener('click', () => {
@@ -1646,6 +1680,7 @@ return {
 
       return () => {
         waitObserver.disconnect()
+        offLanguage()
         rootObserver.disconnect()
         unsubscribe()
         unsubscribeIntegration()
@@ -1684,9 +1719,9 @@ return {
     // ---- 工具分类（导航第二行 + 管理树共用）：默认表 + 用户覆盖（localStorage 持久化；键 = 工具/清单条目 id） ----
     const TOOL_CATS = [
       { id: 'ai', label: 'AI' },
-      { id: 'dev', label: '开发' },
-      { id: 'session', label: '会话' },
-      { id: 'system', label: '系统' },
+      { id: 'dev', get label() { return i18nText('ui.development') } },
+      { id: 'session', get label() { return i18nText('ui.session') } },
+      { id: 'system', get label() { return i18nText('ui.system') } },
     ]
     const DEFAULT_CAT = {
       aiassist: 'ai', aiusage: 'ai', quota: 'ai',
@@ -1857,22 +1892,23 @@ return {
     // 外观设置面板：全内联样式（better-sidebar 设置弹层不在本 bundle scope 内，tb-* 类不可依赖）；
     // 抽屉管理页与 better-sidebar 流镜设置页共用本组件
     function FlowFontSettings() {
+      useUiLanguage()
       const a = useAppearance()
       const dft = appearanceDefaults()
       return React.createElement('section', { className: 'fg-settings-section' },
-        React.createElement('div', { className: 'fg-settings-section-head' }, React.createElement('h3', null, '流镜字号')),
+        React.createElement('div', { className: 'fg-settings-section-head' }, React.createElement('h3', null, i18nText('ui.flowFontSize'))),
         React.createElement('div', { className: 'fg-settings-row' },
           React.createElement('label', { className: 'fg-settings-copy', htmlFor: 'flowglass-font-scale' },
-            React.createElement('strong', null, '界面字号'),
-            React.createElement('small', null, '统一调整流镜标题、节点、按钮与说明文字；即时生效并保存在当前浏览器。')),
+            React.createElement('strong', null, i18nText('ui.uiFontSize')),
+            React.createElement('small', null, i18nText('ui.scalesFlowglassTitlesNodesButtonsAndHelperTextAtOnce'))),
           React.createElement('input', { id: 'flowglass-font-scale', type: 'range', min: APPEARANCE_SCALE_MIN, max: APPEARANCE_SCALE_MAX, step: 0.05, value: a.uiScale,
-            'aria-label': '流镜字号', 'aria-valuetext': Math.round(a.uiScale * 100) + '%',
+            'aria-label': i18nText('ui.flowFontSize'), 'aria-valuetext': Math.round(a.uiScale * 100) + '%',
             style: { width: '180px', flex: '0 0 180px', maxWidth: '100%', accentColor: 'var(--fg-accent)' },
             onChange: (event) => appearanceWrite({ uiScale: Number(event.target.value) }) }),
           React.createElement('output', { htmlFor: 'flowglass-font-scale' }, Math.round(a.uiScale * 100) + '%'),
           React.createElement('button', { type: 'button', className: 'fg-settings-button', disabled: Math.abs(a.uiScale - dft.uiScale) < 0.001,
-            onClick: () => appearanceWrite({ uiScale: dft.uiScale }) }, '恢复默认')),
-        React.createElement('p', { className: 'fg-settings-font-preview', style: { fontSize: 'calc(var(--dsh-content-font-size,14px) * ' + a.uiScale + ')' } }, '字号预览：当前会话 · 并发任务 · 最新结论'))
+            onClick: () => appearanceWrite({ uiScale: dft.uiScale }) }, i18nText('ui.reset'))),
+        React.createElement('p', { className: 'fg-settings-font-preview', style: { fontSize: 'calc(var(--dsh-content-font-size,14px) * ' + a.uiScale + ')' } }, i18nText('ui.fontPreviewCurrentSessionConcurrentTasksLatestConclusion')))
     }
     function AppearancePanel() {
       const a = useAppearance()
@@ -1885,7 +1921,7 @@ return {
         React.createElement('span', { style: lblStyle }, label),
         React.createElement('input', {
           type: 'range', min: min, max: max, step: 0.05, value: String(a[key]),
-          title: label + '缩放（' + Math.round(dft[key] * 100) + '% = 内置默认）',
+          title: label + i18nText('ui.scaling') + Math.round(dft[key] * 100) + i18nText('ui.builtInDefault'),
           style: { flex: '1', minWidth: '110px', accentColor: 'var(--tb-accent,#3f6fd9)' },
           onChange: (e) => appearanceWrite({ [key]: Number(e.target.value) }),
         }),
@@ -1893,50 +1929,50 @@ return {
         Math.abs(a[key] - 1) > 0.001
           ? React.createElement('button', {
             type: 'button', style: Object.assign({}, chipBase, { padding: '0 6px', opacity: 0.65 }),
-            title: '恢复 100%', onClick: () => appearanceWrite({ [key]: 1 }),
+            title: i18nText('ui.resetTo100'), onClick: () => appearanceWrite({ [key]: 1 }),
           }, '↺')
           : null,
       )
       return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
         React.createElement('div', { style: rowStyle },
-          React.createElement('span', { style: lblStyle }, '主题'),
+          React.createElement('span', { style: lblStyle }, i18nText('ui.theme')),
           Object.keys(APPEARANCE_PRESETS).map((k) => {
             const active = !a.accent && a.preset === k
             return React.createElement('button', {
               key: k, type: 'button',
-              title: k === 'default' ? '内置默认蓝' : k === 'teal' ? '青绿（原主题插件色）' : '暖橙（原主题插件色）',
+              title: k === 'default' ? i18nText('ui.builtInDefaultBlue') : k === 'teal' ? i18nText('ui.tealFromTheOldThemePlugin') : i18nText('ui.amberFromTheOldThemePlugin'),
               style: Object.assign({}, chipBase, active ? { borderColor: 'var(--tb-accent,#3f6fd9)', color: 'var(--tb-accent-text,#7fa7f0)', fontWeight: 600 } : null),
               onClick: () => appearanceWrite({ preset: k }),
-            }, (k === 'default' ? '默认' : k === 'teal' ? '青绿' : '暖橙') + (APPEARANCE_PRESETS[k] ? '' : ''))
+            }, (k === 'default' ? i18nText('ui.default') : k === 'teal' ? i18nText('ui.teal') : i18nText('ui.amber')) + (APPEARANCE_PRESETS[k] ? '' : ''))
           }),
           React.createElement('input', {
             type: 'color', value: a.accent || APPEARANCE_PRESETS[a.preset] || '#3f6fd9',
-            title: '自定义主色（优先于主题预设）',
+            title: i18nText('ui.customAccentOverridesThemePresets'),
             onChange: (e) => appearanceWrite({ accent: e.target.value }),
             style: { width: '26px', height: '22px', padding: '0', border: '1px solid rgba(128,128,128,.45)', borderRadius: '5px', background: 'transparent', cursor: 'pointer' },
           }),
           a.accent
             ? React.createElement('button', {
               type: 'button', style: Object.assign({}, chipBase, { padding: '0 8px', opacity: 0.75 }),
-              title: '清除自定义主色，回到主题预设', onClick: () => appearanceWrite({ accent: '' }),
-            }, '✕ 自定义')
+              title: i18nText('ui.clearCustomAccentAndReturnToTheThemePreset'), onClick: () => appearanceWrite({ accent: '' }),
+            }, i18nText('ui.custom'))
             : null,
         ),
-        sliderRow('界面字号', 'uiScale', APPEARANCE_SCALE_MIN, APPEARANCE_SCALE_MAX),
-        sliderRow('详情字号', 'detailScale', APPEARANCE_SCALE_MIN, APPEARANCE_SCALE_MAX),
+        sliderRow(i18nText('ui.uiFontSize'), 'uiScale', APPEARANCE_SCALE_MIN, APPEARANCE_SCALE_MAX),
+        sliderRow(i18nText('ui.detailFontSize'), 'detailScale', APPEARANCE_SCALE_MIN, APPEARANCE_SCALE_MAX),
         // 详情侧拉框宽度：0 = 默认 350px；拖 rail 左缘手柄与滑杆写同一配置
         React.createElement('div', { style: rowStyle },
-          React.createElement('span', { style: lblStyle }, '详情宽度'),
+          React.createElement('span', { style: lblStyle }, i18nText('ui.detailWidth')),
           React.createElement('input', {
             type: 'range', min: APPEARANCE_RAIL_MIN, max: APPEARANCE_RAIL_MAX, step: 10, value: String(a.railW || 350),
-            title: '详情侧拉框宽度（拖侧拉框左缘也可调，自动记忆）',
+            title: i18nText('ui.inspectorWidthAlsoAdjustableByDraggingItsLeftEdgeRemembered'),
             style: { flex: '1', minWidth: '110px', accentColor: 'var(--tb-accent,#3f6fd9)' },
             onChange: (e) => appearanceWrite({ railW: Number(e.target.value) }),
           }),
-          React.createElement('span', { style: numStyle }, a.railW ? a.railW + 'px' : '默认'),
+          React.createElement('span', { style: numStyle }, a.railW ? a.railW + 'px' : i18nText('ui.default')),
           React.createElement('button', {
             type: 'button', style: Object.assign({}, chipBase, { padding: '0 6px', opacity: 0.65 }),
-            title: '恢复默认 350px', onClick: () => appearanceWrite({ railW: 0 }),
+            title: i18nText('ui.resetToDefault350px'), onClick: () => appearanceWrite({ railW: 0 }),
           }, '↺'),
         ),
         // 预览块：内联按倍率现算 px（不依赖 CSS 变量）——管理页看不到流镜本体、sidebar 设置弹层
@@ -1944,15 +1980,15 @@ return {
         React.createElement('div', {
           style: { border: '1px solid rgba(128,128,128,.35)', borderRadius: '6px', padding: '7px 9px', display: 'flex', flexDirection: 'column', gap: '5px', background: 'rgba(128,128,128,.07)' },
         },
-          React.createElement('span', { style: { fontSize: '10px', opacity: 0.6, letterSpacing: '.4px' } }, '预览（拖动滑杆即时变化）'),
+          React.createElement('span', { style: { fontSize: '10px', opacity: 0.6, letterSpacing: '.4px' } }, i18nText('ui.previewUpdatesAsYouDragTheSliders')),
           React.createElement('div', { style: { fontSize: (12.5 * a.uiScale).toFixed(1) + 'px', lineHeight: 1.5 } },
-            '界面文字 Aa123 — 按钮 / 标签 / 消息预览'),
+            i18nText('ui.uiTextAa123ButtonsLabelsMessagePreview')),
           React.createElement('div', {
             style: {
               fontFamily: 'ui-monospace,Consolas,monospace', fontSize: (12 * a.detailScale).toFixed(1) + 'px', lineHeight: 1.5,
               whiteSpace: 'pre-wrap', wordBreak: 'break-all', border: '1px solid rgba(128,128,128,.35)', borderRadius: '5px', padding: '4px 6px',
             },
-          }, '入 · 完整传入 {"seq": 12}\n出 · 完整返回 文本详情示例 Aa123'),
+          }, i18nText('ui.inFullInputSeq12OutFullOutputTextDetail')),
         ),
       )
     }
@@ -1962,7 +1998,7 @@ return {
       const headStyle = { fontSize: '11px', fontWeight: 600, opacity: 0.7, letterSpacing: '.4px' }
       return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '12.5px' } },
         React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px' } },
-          React.createElement('span', { style: headStyle }, '外观（主题 / 主色 / 字号）'),
+          React.createElement('span', { style: headStyle }, i18nText('ui.appearanceThemeAccentFontSize')),
           React.createElement(AppearancePanel, null),
         ),
       )
@@ -1970,6 +2006,7 @@ return {
 
     // Harness 官方插件详情配置页：注册到 plugins.bundle.config，设置先暂存，保存后才写 localStorage。
     function FlowglassPluginSettings() {
+      useUiLanguage()
       const initialPreferences = React.useMemo ? React.useMemo(() => readFlowPreferences(), []) : readFlowPreferences()
       const initialRules = React.useMemo ? React.useMemo(() => readFlowRuleObjects(), []) : readFlowRuleObjects()
       const [preferences, setPreferences] = React.useState(initialPreferences)
@@ -2037,13 +2074,13 @@ return {
           setPreferences(saved.preferences)
           setRules(nextRules)
           setSavedKey(JSON.stringify({ preferences: saved.preferences, rules: nextRules }))
-          setNotice({ error: false, text: '设置已保存，并已应用到当前浏览器中的流镜。' })
+          setNotice({ error: false, text: i18nText('ui.settingsSavedAndAppliedToFlowglassInThisBrowser') })
         } catch (error) {
           setNotice({ error: true, text: String((error && error.message) || error) })
         }
       }
       const ruleCards = rules.map((rule, index) => {
-        const title = rule.displayName || rule.executables[0] || '未命名规则'
+        const title = rule.displayName || rule.executables[0] || i18nText('ui.unnamedRule')
         const input = (label, key, value, placeholder, list) => h('label', { key },
           h('span', null, label),
           h(UiInput || 'input', {
@@ -2053,32 +2090,32 @@ return {
         )
         return h('article', { key: index, className: 'fg-settings-rule' + (rule.enabled ? '' : ' is-off') },
           h('div', { className: 'fg-settings-rule-head' },
-            toggle('启用规则 ' + (index + 1), rule.enabled, (enabled) => setRule(index, { enabled })),
+            toggle(i18nText('ui.enableRule') + (index + 1), rule.enabled, (enabled) => setRule(index, { enabled })),
             h('span', { className: 'fl-rule-dot', style: { background: rule.color } }),
             h('strong', null, title),
-            button({ type: 'button', className: 'fg-settings-button', 'aria-label': '上移规则 ' + title, disabled: index === 0, onClick: () => moveRule(index, -1) }, '上移'),
-            button({ type: 'button', className: 'fg-settings-button', 'aria-label': '下移规则 ' + title, disabled: index === rules.length - 1, onClick: () => moveRule(index, 1) }, '下移'),
-            button({ type: 'button', className: 'fg-settings-button', 'aria-expanded': editingRule === index, 'aria-label': '编辑规则 ' + title,
-              onClick: () => setEditingRule(editingRule === index ? null : index) }, editingRule === index ? '收起' : '编辑'),
+            button({ type: 'button', className: 'fg-settings-button', 'aria-label': i18nText('ui.moveRuleUp', { title: title }), disabled: index === 0, onClick: () => moveRule(index, -1) }, i18nText('ui.moveUp')),
+            button({ type: 'button', className: 'fg-settings-button', 'aria-label': i18nText('ui.moveRuleDown', { title: title }), disabled: index === rules.length - 1, onClick: () => moveRule(index, 1) }, i18nText('ui.moveDown')),
+            button({ type: 'button', className: 'fg-settings-button', 'aria-expanded': editingRule === index, 'aria-label': i18nText('ui.editRule', { title: title }),
+              onClick: () => setEditingRule(editingRule === index ? null : index) }, editingRule === index ? i18nText('ui.collapse') : i18nText('ui.edit')),
             button({
               type: 'button', className: 'fg-settings-button danger',
-              'aria-label': '删除规则 ' + title,
+              'aria-label': i18nText('ui.deleteRule', { title: title }),
               onClick: () => {
                 setRules((current) => current.filter((_item, at) => at !== index))
                 setEditingRule((current) => current === index ? null : current > index ? current - 1 : current)
                 setNotice(null)
               },
-            }, '删除'),
+            }, i18nText('ui.delete')),
           ),
-          h('p', { className: 'fg-settings-rule-summary' }, (rule.tools || []).join(' / ') + ' · ' + ((rule.executables || []).join(' / ') || '尚未设置可执行文件') + ((rule.actions || []).length ? ' · ' + rule.actions.join(' / ') : ' · 任意子命令')),
-          h('p', { className: 'fg-settings-rule-preview' }, '显示预览：' + (rule.badge ? '[' + rule.badge + '] ' : '') + (rule.displayName || rule.executables[0] || '原始工具名')),
+          h('p', { className: 'fg-settings-rule-summary' }, (rule.tools || []).join(' / ') + ' · ' + ((rule.executables || []).join(' / ') || i18nText('ui.noExecutablesSet')) + ((rule.actions || []).length ? ' · ' + rule.actions.join(' / ') : i18nText('ui.anySubcommand'))),
+          h('p', { className: 'fg-settings-rule-preview' }, i18nText('ui.preview') + (rule.badge ? '[' + rule.badge + '] ' : '') + (rule.displayName || rule.executables[0] || i18nText('ui.rawToolName'))),
           editingRule === index ? h('div', { className: 'fg-settings-rule-grid' },
-            input('原始工具（逗号分隔）', 'tools', (rule.tools || []).join(', '), 'pwsh, bash', true),
-            input('可执行文件（逗号分隔）', 'executables', (rule.executables || []).join(', '), 'git, git.exe', true),
-            input('显示名称', 'displayName', rule.displayName || '', '可留空', false),
-            input('子命令（逗号分隔）', 'actions', (rule.actions || []).join(', '), '为空时匹配任意子命令', true),
-            input('徽章', 'badge', rule.badge || '', '可留空', false),
-            h('label', { key: 'color' }, h('span', null, '颜色'), h('input', {
+            input(i18nText('ui.rawToolsCommaSeparated'), 'tools', (rule.tools || []).join(', '), 'pwsh, bash', true),
+            input(i18nText('ui.executablesCommaSeparated'), 'executables', (rule.executables || []).join(', '), 'git, git.exe', true),
+            input(i18nText('ui.displayName'), 'displayName', rule.displayName || '', i18nText('ui.optional'), false),
+            input(i18nText('ui.subcommandsCommaSeparated'), 'actions', (rule.actions || []).join(', '), i18nText('ui.matchesAnySubcommandWhenEmpty'), true),
+            input(i18nText('ui.badge'), 'badge', rule.badge || '', i18nText('ui.optional'), false),
+            h('label', { key: 'color' }, h('span', null, i18nText('ui.color')), h('input', {
               type: 'color', className: 'fg-settings-color', value: rule.color || '#81c784',
               onChange: (event) => setRule(index, { color: event.currentTarget.value }),
             })),
@@ -2089,71 +2126,71 @@ return {
         h('form', { className: 'fg-settings', onSubmit: save },
           h('div', { className: 'fg-settings-head' },
             h('div', null,
-              h('h2', { className: 'fg-settings-title' }, 'Flowglass 设置'),
-              h('p', { className: 'fg-settings-sub' }, '配置仅保存在当前浏览器；内置默认规则随插件包发布，自定义规则不会写入 Git 或 npm 包。'),
+              h('h2', { className: 'fg-settings-title' }, i18nText('ui.flowglassSettings')),
+              h('p', { className: 'fg-settings-sub' }, i18nText('ui.settingsAreStoredOnlyInThisBrowserBuiltInDefault')),
             ),
           ),
           h(FlowFontSettings),
           h('section', { className: 'fg-settings-section' },
               h('div', { className: 'fg-settings-section-head' },
-              h('div', null, h('h3', null, '布局'), h('p', { className: 'fg-settings-note' }, '拖动任意圆点会自动联动另外两列，三列宽度始终合计 100%。')),
+              h('div', null, h('h3', null, i18nText('ui.layout')), h('p', { className: 'fg-settings-note' }, i18nText('ui.draggingAnyHandleRebalancesTheOtherTwoColumnsTheThree'))),
             ),
             h('div', { className: 'fg-settings-lane-ratio' },
               h('div', { className: 'fg-settings-lane-track' },
                 h('span', { className: 'fg-settings-lane-rail', 'aria-hidden': true }),
-                ['子代理', '主干', '工具'].map((label, index) => h('input', {
+                [i18nText('ui.subagents'), i18nText('ui.main'), i18nText('ui.tools2')].map((label, index) => h('input', {
                   key: label, type: 'range', min: 10, max: 80, step: 5,
-                  className: 'fg-settings-lane-range', 'aria-label': label + '列宽百分比',
+                  className: 'fg-settings-lane-range', 'aria-label': label + i18nText('ui.laneWidth'),
                   value: String(preferences.laneRatio[index]),
                   style: { '--fg-ratio-color': ['var(--fg-accent,#7fa7f0)', 'var(--fg-success,#81c784)', 'var(--fg-warning,#d4b95c)'][index], zIndex: index + 1 },
                   onChange: (event) => setLaneRatio(index, event.currentTarget.value),
                 })),
               ),
               h('div', { className: 'fg-settings-lane-legend' },
-                ['子代理', '主干', '工具'].map((label, index) => h('span', { key: label, className: 'fg-settings-lane-value' },
+                [i18nText('ui.subagents'), i18nText('ui.main'), i18nText('ui.tools2')].map((label, index) => h('span', { key: label, className: 'fg-settings-lane-value' },
                   h('i', { className: 'fg-settings-lane-dot', style: { '--fg-ratio-color': ['var(--fg-accent,#7fa7f0)', 'var(--fg-success,#81c784)', 'var(--fg-warning,#d4b95c)'][index] } }),
                   label + ' ' + preferences.laneRatio[index] + '%',
                 )),
-                h('span', { className: 'fg-settings-lane-total' }, '合计 100%'),
-                button({ type: 'button', className: 'fg-settings-button', onClick: () => setPreference('laneRatio', [20, 35, 45]) }, '恢复 20 / 35 / 45'),
+                h('span', { className: 'fg-settings-lane-total' }, i18nText('ui.total100')),
+                button({ type: 'button', className: 'fg-settings-button', onClick: () => setPreference('laneRatio', [20, 35, 45]) }, i18nText('ui.resetTo203545')),
               ),
             ),
           ),
           h('section', { className: 'fg-settings-section' },
-            h('div', { className: 'fg-settings-section-head' }, h('h3', null, '行为与并发任务')),
+            h('div', { className: 'fg-settings-section-head' }, h('h3', null, i18nText('ui.behaviorConcurrentTasks'))),
             h('div', { className: 'fg-settings-grid' },
-              preferenceRow('切换 Session 时保持展开', '仅延续已展开的流镜；主动关闭后不会自动弹回。',
-                toggle('切换 Session 时保持展开', preferences.keepOpenOnSessionSwitch, (value) => setPreference('keepOpenOnSessionSwitch', value))),
-              preferenceRow('启用并发任务', '关闭后隐藏并发任务入口，并返回当前会话。',
-                toggle('启用并发任务', preferences.zoomEnabled, (value) => setPreference('zoomEnabled', value))),
-              preferenceRow('默认分支数量', '新会话第一次打开并发开工台时使用。',
+              preferenceRow(i18nText('ui.keepOpenWhenSwitchingSessions'), i18nText('ui.onlyKeepsFlowglassViewsThatAreAlreadyOpenClosingIt'),
+                toggle(i18nText('ui.keepOpenWhenSwitchingSessions'), preferences.keepOpenOnSessionSwitch, (value) => setPreference('keepOpenOnSessionSwitch', value))),
+              preferenceRow(i18nText('ui.enableConcurrentTasks'), i18nText('ui.hidesTheConcurrentTasksEntryWhenOffAndReturnsTo'),
+                toggle(i18nText('ui.enableConcurrentTasks'), preferences.zoomEnabled, (value) => setPreference('zoomEnabled', value))),
+              preferenceRow(i18nText('ui.defaultBranchCount'), i18nText('ui.usedTheFirstTimeANewSessionOpensTheConcurrent'),
                 h('select', { className: 'fg-settings-select', value: String(preferences.defaultBranchCount), onChange: (event) => setPreference('defaultBranchCount', Number(event.currentTarget.value)) },
-                  option(2, '2 个分支'), option(3, '3 个分支'), option(4, '4 个分支'))),
-              preferenceRow('并发任务默认视图', '没有已保存历史视图时采用；已有视图保持不变。',
+                  option(2, i18nText('ui.2Branches')), option(3, i18nText('ui.3Branches')), option(4, i18nText('ui.4Branches')))),
+              preferenceRow(i18nText('ui.defaultConcurrentTasksView'), i18nText('ui.usedWhenNoSavedViewExistsExistingViewsAreKept'),
                 h('select', { className: 'fg-settings-select', value: preferences.defaultZoomView, onChange: (event) => setPreference('defaultZoomView', event.currentTarget.value) },
-                  option('compact', '概览'), option('detail', '对比'), option('map', '关系图'))),
-              preferenceRow('轮询刷新', '事件推送仍然生效；关闭表示只使用事件驱动刷新。',
+                  option('compact', i18nText('ui.overview')), option('detail', i18nText('ui.compare')), option('map', i18nText('ui.map')))),
+              preferenceRow(i18nText('ui.pollingRefresh'), i18nText('ui.eventPushesStillApplyOffMeansEventDrivenRefreshOnly'),
                 h('select', { className: 'fg-settings-select', value: String(preferences.refreshMs), onChange: (event) => setPreference('refreshMs', Number(event.currentTarget.value)) },
-                  option(0, '关闭轮询'), option(1000, '1 秒'), option(2000, '2 秒'), option(5000, '5 秒'), option(10000, '10 秒'))),
+                  option(0, i18nText('ui.pollingOff')), option(1000, i18nText('ui.1Second')), option(2000, i18nText('ui.2Seconds')), option(5000, i18nText('ui.5Seconds')), option(10000, i18nText('ui.10Seconds')))),
             ),
           ),
           h('section', { className: 'fg-settings-section' },
             h('div', { className: 'fg-settings-section-head' },
-              h('div', null, h('h3', null, '工具显示规则'), h('p', { className: 'fg-settings-note' }, '按顺序匹配，首条命中生效；默认规则和自定义规则都可关闭、编辑或删除。')),
+              h('div', null, h('h3', null, i18nText('ui.toolDisplayRules')), h('p', { className: 'fg-settings-note' }, i18nText('ui.matchedInOrderFirstHitWinsDefaultAndCustomRules'))),
               h('div', { className: 'fg-settings-actions' },
                 button({
                   type: 'button', className: 'fg-settings-button', disabled: rules.length >= 24,
                   onClick: () => { setEditingRule(rules.length); setRules((current) => [...current, { enabled: true, tools: ['pwsh'], executables: [], displayName: '', actions: [], badge: '', color: '#81c784' }]); setNotice(null) },
-                }, '添加规则'),
-                button({ type: 'button', className: 'fg-settings-button', title: '替换当前规则列表；保存设置后生效，保存前可放弃更改。', onClick: () => { setRules(cloneFlowRules(FLOW_DEFAULT_PRESENTATION_RULES)); setEditingRule(null); setNotice(null) } }, '恢复内置规则'),
+                }, i18nText('ui.addRule')),
+                button({ type: 'button', className: 'fg-settings-button', title: i18nText('ui.replacesTheCurrentRuleListTakesEffectAfterSavingSettings'), onClick: () => { setRules(cloneFlowRules(FLOW_DEFAULT_PRESENTATION_RULES)); setEditingRule(null); setNotice(null) } }, i18nText('ui.restoreBuiltInRules')),
               ),
             ),
-            h('div', { className: 'fg-settings-rules' }, ruleCards.length ? ruleCards : h('p', { className: 'fg-settings-note' }, '当前没有显示规则。保存空列表后，刷新也不会恢复默认规则。')),
+            h('div', { className: 'fg-settings-rules' }, ruleCards.length ? ruleCards : h('p', { className: 'fg-settings-note' }, i18nText('ui.noDisplayRulesYetAfterSavingAnEmptyListA'))),
           ),
           h('div', { className: 'fg-settings-actions' },
             notice ? h('span', { className: 'fg-settings-status' + (notice.error ? ' is-error' : ''), role: notice.error ? 'alert' : 'status' }, notice.text) : null,
-            button({ type: 'button', className: 'fg-settings-button', disabled: !dirty, onClick: reloadStaged }, '放弃更改'),
-            button({ type: 'submit', primary: true, className: 'fg-settings-button primary', disabled: !dirty }, '保存设置'),
+            button({ type: 'button', className: 'fg-settings-button', disabled: !dirty, onClick: reloadStaged }, i18nText('ui.discardChanges')),
+            button({ type: 'submit', primary: true, className: 'fg-settings-button primary', disabled: !dirty }, i18nText('ui.saveSettings')),
           ),
         ),
       )
@@ -2178,6 +2215,7 @@ return {
     }
 
     function Drawer(props) {
+      const language = useUiLanguage()
       const drawerOpen = useOpenState()
       const sidebarActive = useIntegrationActive()
       const embedded = Boolean(props.embedded)
@@ -2371,7 +2409,7 @@ return {
             } catch (e) {}
           }
           syncTheme()
-          win.document.title = RT.displayName + ' · 画中画'
+          win.document.title = RT.displayName + i18nText('ui.pictureInPicture2')
           win.document.body.style.margin = '0'
           // 3. 结构：顶部工具条（pip 原生，非镜像）+ 镜像容器
           const rootEl = win.document.createElement('div')
@@ -2382,16 +2420,16 @@ return {
           barEl.className = 'jr-pip-bar'
           const barTitle = win.document.createElement('span')
           barTitle.className = 'jr-pip-bar-title'
-          barTitle.textContent = compactDisplayName + ' · 画中画（内容与主窗口一致，操作实时同步）'
+          barTitle.textContent = compactDisplayName + i18nText('ui.pictureInPictureMirrorsTheMainWindowInteractionsSyncLive')
           barTitle.title = fullDisplayName
           const btnMax = win.document.createElement('button')
           btnMax.className = 'jr-pip-bar-btn'
-          btnMax.textContent = '⤢ 放大'
-          btnMax.title = '放大到屏幕 72%×88%（再点还原）'
+          btnMax.textContent = i18nText('ui.enlarge')
+          btnMax.title = i18nText('ui.enlargeTo7288OfTheScreenClickAgainTo')
           const btnBack = win.document.createElement('button')
           btnBack.className = 'jr-pip-bar-btn'
-          btnBack.textContent = '✕ 回主窗口'
-          btnBack.title = '关闭画中画，回主窗口抽屉'
+          btnBack.textContent = i18nText('ui.backToMainWindow')
+          btnBack.title = i18nText('ui.closePictureInPictureAndReturnToTheMainWindow')
           barEl.appendChild(barTitle)
           barEl.appendChild(btnMax)
           barEl.appendChild(btnBack)
@@ -2501,11 +2539,11 @@ return {
                 win.resizeTo(w, h)
                 win.moveTo(Math.round((sw - w) / 2), Math.round((sh - h) / 2))
                 entry.enlarged = true
-                btnMax.textContent = '⤡ 还原'
+                btnMax.textContent = i18nText('ui.restore')
               } else {
                 win.resizeTo(entry.baseW || 560, entry.baseH || 620)
                 entry.enlarged = false
-                btnMax.textContent = '⤢ 放大'
+                btnMax.textContent = i18nText('ui.enlarge')
               }
             } catch (err) {}
           }
@@ -2531,7 +2569,7 @@ return {
       React.useLayoutEffect(() => {
         const label = active === 'flow' && panelRef.current && panelRef.current.querySelector('[data-flow-sync-state]')
         if (!label) return
-        label.textContent = flowSyncFailure ? '同步失败' : label.getAttribute('data-flow-sync-state') === 'paused' ? '已暂停同步' : busyTool === 'flow' ? '更新中' : '已同步'
+        label.textContent = flowSyncFailure ? i18nText('ui.syncFailed') : label.getAttribute('data-flow-sync-state') === 'paused' ? i18nText('ui.syncPaused') : busyTool === 'flow' ? i18nText('ui.updating') : i18nText('ui.synced')
       }, [active, html, busyTool, flowSyncFailure])
       const seqRef = React.useRef({}) // toolId -> 最新请求序号：丢弃过期响应，防 provider/模型联动竞态
       const interactiveActionSeqRef = React.useRef({}) // toolId -> 在途显式动作；后台重挂/轮询不得抢占用户点击
@@ -2569,7 +2607,7 @@ return {
         setFlowZen(true) // 先进入 CSS 全视口 Zen，Fullscreen API 被禁时仍可用。
         if (!el || typeof el.requestFullscreen !== 'function') return
         try { await el.requestFullscreen() }
-        catch (e) { setError('浏览器拒绝原生全屏，已回退到视口 Zen 模式') }
+        catch (e) { setError(i18nText('ui.theBrowserRefusedNativeFullscreenFallingBackToViewportZen')) }
       }
 
       // 停靠模式/激活 Tab/分类工具记忆变化即落盘（宽/高/浮动位置在手势结束时单独落盘，避免每帧写）
@@ -2978,8 +3016,8 @@ return {
         if (!root) return undefined
         for (const button of root.querySelectorAll('[data-flow-copy]')) {
           if (!button.querySelector('svg')) button.innerHTML = FLOW_COPY_ICON_HTML
-          button.setAttribute('title', '复制内容到剪贴板')
-          button.setAttribute('aria-label', '复制内容到剪贴板')
+          button.setAttribute('title', i18nText('ui.copyContentToClipboard'))
+          button.setAttribute('aria-label', i18nText('ui.copyContentToClipboard'))
         }
         const target = root.querySelector('[data-flow-markdown-body]')
         const source = target && target.querySelector('[data-flow-markdown-source]')
@@ -3000,8 +3038,8 @@ return {
           previewButton.className = 'fl-md-preview-btn'
           previewButton.setAttribute('data-flow-markdown-preview', '1')
           previewButton.setAttribute('data-flow-markdown-key', key)
-          previewButton.setAttribute('title', 'Markdown 预览')
-          previewButton.setAttribute('aria-label', 'Markdown 预览')
+          previewButton.setAttribute('title', i18nText('ui.markdownPreview'))
+          previewButton.setAttribute('aria-label', i18nText('ui.markdownPreview'))
           previewButton.setAttribute('aria-pressed', 'false')
           previewButton.innerHTML = FLOW_PREVIEW_ICON_HTML
           const head = source.closest('.fl-sec') && source.closest('.fl-sec').querySelector('.fl-sec-head')
@@ -3428,15 +3466,15 @@ return {
             const spans = button.querySelectorAll('span')
             if (spans[0]) spans[0].textContent = '＋'
             const round = activeRound()
-            let label = '加入当前并发分支'
+            let label = i18nText('ui.joinCurrentConcurrentRun')
             let disabled = false
-            if (!round) { label = '暂无当前并发'; disabled = true }
-            else if (round.sids.includes(pending.sid)) { label = '已在当前并发中'; disabled = true }
-            else if (round.sids.length >= 4) { label = '当前并发已满'; disabled = true }
+            if (!round) { label = i18nText('ui.noActiveConcurrentRun'); disabled = true }
+            else if (round.sids.includes(pending.sid)) { label = i18nText('ui.alreadyInTheCurrentConcurrentRun'); disabled = true }
+            else if (round.sids.length >= 4) { label = i18nText('ui.currentConcurrentRunIsFull'); disabled = true }
             else {
               const member = flowSessionRow(round.sids[0]) || {}
               const candidate = flowSessionRow(pending.sid) || {}
-              if (member.cwd && candidate.cwd && member.cwd !== candidate.cwd) { label = '不在当前工作区'; disabled = true }
+              if (member.cwd && candidate.cwd && member.cwd !== candidate.cwd) { label = i18nText('ui.notInTheCurrentWorkspace'); disabled = true }
             }
             if (spans[1]) spans[1].textContent = label
             else button.textContent = label
@@ -3445,8 +3483,8 @@ return {
               event.preventDefault(); event.stopPropagation()
               if (button.disabled || typeof loadPanelRef.current !== 'function') return
               Promise.resolve(loadPanelRef.current('flow', 'fzoom-run-add', { dataset: { sid: pending.sid } }, { silent: true }))
-                .then(() => { setFlowUiNotice('已加入当前并发：' + titleOf(pending.sid)); try { pending.anchor.click() } catch (err) {} })
-                .catch((err) => { setError('加入当前并发失败: ' + String((err && err.message) || err)) })
+                .then(() => { setFlowUiNotice(i18nText('ui.joinedTheCurrentConcurrentRun2') + titleOf(pending.sid)); try { pending.anchor.click() } catch (err) {} })
+                .catch((err) => { setError(i18nText('ui.failedToJoinTheCurrentConcurrentRun') + String((err && err.message) || err)) })
             })
             viewport.appendChild(clone)
           }
@@ -3546,31 +3584,32 @@ return {
         if (flowMutationBlocked()) return
         const source = sourceSessionId || flowScope()
         if (!source || !Number.isFinite(Number(seq))) return
-        if (!sessionsClient || typeof sessionsClient.fork !== 'function') { setError('Harness 当前版本不支持会话分支'); return }
-        setFlowUiBusy(true); setFlowUiNotice('正在创建分支会话…')
+        if (!sessionsClient || typeof sessionsClient.fork !== 'function') { setError(i18nText('ui.thisHarnessVersionDoesNotSupportSessionForking')); return }
+        setFlowUiBusy(true); setFlowUiNotice(i18nText('ui.creatingForkedSession'))
         try {
           const childId = await sessionsClient.fork({ sessionId: source, atSeq: Number(seq), increaseTitle: true })
           await navigateHarnessSession({ sessionId: childId })
           const reopen = () => { try { if (nativeOpenTab) nativeOpenTab() } catch (e) {} }
           try { ctx.timeout(reopen, 0); ctx.timeout(reopen, 180) } catch (e) {}
-          setFlowUiNotice('已创建分支会话')
+          setFlowUiNotice(i18nText('ui.forkedSessionCreated'))
           setFlowSelectedSeqs([])
           setFlowBringPopup(false)
           setFlowTreeOpen({})
-        } catch (e) { setError('分支失败: ' + String((e && e.message) || e)) }
+        } catch (e) { setError(i18nText('ui.forkFailed') + String((e && e.message) || e)) }
         finally { setFlowUiBusy(false) }
       }
 
       const fetchSelectedFlowContext = async () => {
-        if (!flowSelectedSeqs.length) throw new Error('请先框选流程卡片')
+        if (!flowSelectedSeqs.length) throw new Error(i18nText('ui.selectFlowCardsFirst'))
         const res = await host.call(RT.rpc('panel'), {
           tool: 'flow', action: 'fcontext',
+          lang: TB_UI_LANG,
           fields: { __el: { seqs: flowSelectedSeqs.join(',') } },
           state: stateRef.current.flow || null,
           root: currentCwd || undefined,
           session: currentSessionId || undefined,
         })
-        if (!res || !res.ok || !res.flowContext || !res.flowContext.text) throw new Error((res && res.error) || '无法读取选中内容')
+        if (!res || !res.ok || !res.flowContext || !res.flowContext.text) throw new Error((res && res.error) || i18nText('ui.unableToReadTheSelection'))
         return res.flowContext
       }
 
@@ -3579,33 +3618,33 @@ return {
       const withSessionProvideInfo = async (sessionId, operation) => {
         const uiSession = ctx.get('uiSession')
         if (!uiSession || !uiSession.adapter) {
-          throw new Error('当前 Harness 不支持跨会话草稿写入（缺少 uiSession 绑定服务）')
+          throw new Error(i18nText('ui.thisHarnessDoesNotSupportCrossSessionDraftWritesMissing2'))
         }
         if (sessionsClient && typeof sessionsClient.using === 'function'
           && typeof uiSession.adapter.bindingSource === 'function') {
           return sessionsClient.using(sessionId, { source: 'controllerOperation' }, (reference) => {
             const source = uiSession.adapter.bindingSource(reference)
             const binding = source && typeof source.getSnapshot === 'function' ? source.getSnapshot() : undefined
-            if (!binding || binding.key == null) throw new Error('目标会话的 UI 绑定不可用')
+            if (!binding || binding.key == null) throw new Error(i18nText('ui.targetSessionUiBindingIsUnavailable'))
             return operation({ props: binding.props, hooks: binding.hooks })
           })
         }
         if (typeof uiSession.adapter.resolve !== 'function') {
-          throw new Error('当前 Harness 不支持跨会话草稿写入（缺少 uiSession 解析器）')
+          throw new Error(i18nText('ui.thisHarnessDoesNotSupportCrossSessionDraftWritesMissing'))
         }
         for (let i = 0; i < 3; i++) {
           const binding = uiSession.adapter.resolve(sessionId)
           if (binding) return operation({ props: binding.props, hooks: binding.hooks })
           await new Promise((resolve) => setTimeout(resolve, 120))
         }
-        throw new Error('目标会话的 UI 绑定不可用')
+        throw new Error(i18nText('ui.targetSessionUiBindingIsUnavailable'))
       }
 
       const putFlowContextIntoDraft = async (sessionId, text, append) => {
         await withSessionProvideInfo(sessionId, (info) => {
           const actions = info && info.props && info.props.inputActions
           const input = info && info.hooks && info.hooks.input
-          if (!actions || typeof actions.setDraft !== 'function') throw new Error('目标会话的输入区不可用')
+          if (!actions || typeof actions.setDraft !== 'function') throw new Error(i18nText('ui.targetSessionInputAreaIsUnavailable'))
           let next = text
           if (append && input && typeof input.getSnapshot === 'function') {
             const snap = input.getSnapshot()
@@ -3618,8 +3657,8 @@ return {
 
       const createSelectedFlowSession = async () => {
         if (!flowSelectedSeqs.length) return
-        if (!sessionsClient || typeof sessionsClient.create !== 'function') { setError('Harness 当前版本不支持创建空白会话'); return }
-        setFlowUiBusy(true); setFlowUiNotice('正在用框选内容创建新会话…')
+        if (!sessionsClient || typeof sessionsClient.create !== 'function') { setError(i18nText('ui.thisHarnessVersionDoesNotSupportCreatingBlankSessions')); return }
+        setFlowUiBusy(true); setFlowUiNotice(i18nText('ui.creatingANewSessionFromTheSelection'))
         try {
           const context = await fetchSelectedFlowContext()
           const sessionId = await sessionsClient.create(currentCwd ? { cwd: currentCwd } : {})
@@ -3628,16 +3667,16 @@ return {
           setFlowSelectedSeqs([])
           setFlowBringPopup(false)
           setFlowTreeOpen({})
-          setFlowUiNotice('已创建只包含框选内容的新会话草稿')
-        } catch (e) { setError('新建会话失败: ' + String((e && e.message) || e)) }
+          setFlowUiNotice(i18nText('ui.createdANewSessionDraftContainingOnlyTheSelection'))
+        } catch (e) { setError(i18nText('ui.failedToCreateSession') + String((e && e.message) || e)) }
         finally { setFlowUiBusy(false) }
       }
 
       const sendSelectedFlow = async () => {
         const target = flowTargetSession
-        if (!target) { setFlowUiNotice('请选择目标会话'); return }
-        if (!sessionsClient) { setFlowUiNotice('Harness 会话服务不可用'); return }
-        setFlowUiBusy(true); setFlowUiNotice('正在整理并带入选中内容…')
+        if (!target) { setFlowUiNotice(i18nText('ui.chooseATargetSessionFirst')); return }
+        if (!sessionsClient) { setFlowUiNotice(i18nText('ui.harnessSessionServiceIsUnavailable')); return }
+        setFlowUiBusy(true); setFlowUiNotice(i18nText('ui.preparingAndAppendingTheSelection'))
         try {
           const context = await fetchSelectedFlowContext()
           await putFlowContextIntoDraft(target, context.text, true)
@@ -3645,8 +3684,8 @@ return {
           setFlowSelectedSeqs([])
           setFlowBringPopup(false)
           setFlowTreeOpen({})
-          setFlowUiNotice('已追加到目标会话草稿')
-        } catch (e) { setFlowUiNotice('带入失败: ' + String((e && e.message) || e)) }
+          setFlowUiNotice(i18nText('ui.appendedToTheTargetSessionDraft'))
+        } catch (e) { setFlowUiNotice(i18nText('ui.failedToAppend2') + String((e && e.message) || e)) }
         finally { setFlowUiBusy(false) }
       }
 
@@ -3667,7 +3706,7 @@ return {
           return sessionsClient.using(sid, { source: 'controllerOperation' }, (reference) => operation(reference.binding))
         }
         const binding = await resolveZoomBinding(sid)
-        if (!binding) throw new Error('会话不可用或未上线')
+        if (!binding) throw new Error(i18nText('ui.sessionUnavailableOrNotOnline'))
         return operation(binding)
       }
       // 直接发送 = 目标会话排队执行一条用户消息（ISession.prompt mode 'queue'：运行中排队、空闲立即开工）
@@ -3675,7 +3714,7 @@ return {
         await withZoomBinding(sid, async (binding) => {
           const res = await binding.session.prompt([{ type: 'text', text }], 'queue')
           if (!res || res.ok !== true) {
-            const error = new Error((res && res.error && res.error.message) || '未收到发送回执')
+            const error = new Error((res && res.error && res.error.message) || i18nText('ui.noSendAcknowledgmentReceived'))
             error.definite = !!(res && res.ok === false)
             throw error
           }
@@ -3697,26 +3736,26 @@ return {
         const slash = route.indexOf('/')
         if (slash <= 0) return
         const remoteSession = ctx.get('remote.session')
-        if (!remoteSession || typeof remoteSession.selectModel !== 'function') throw new Error('模型选择通道不可用')
+        if (!remoteSession || typeof remoteSession.selectModel !== 'function') throw new Error(i18nText('ui.modelSelectionChannelIsUnavailable'))
         const res = await remoteSession.selectModel({
           sessionId: sid,
           provider: route.slice(0, slash),
           model: route.slice(slash + 1),
           ...(reasoningEffort ? { reasoningEffort } : {}),
         })
-        if (!res || res.ok !== true) throw new Error((res && res.error && res.error.message) || 'selectModel 被拒绝')
+        if (!res || res.ok !== true) throw new Error((res && res.error && res.error.message) || i18nText('ui.selectmodelWasRejected'))
       }
       const renameSession = async (sid, title) => {
         await withZoomBinding(sid, async (binding) => {
           if (!binding.session || typeof binding.session.rename !== 'function') return
           const res = await binding.session.rename(String(title).slice(0, 120))
-          if (res && res.ok === false) throw new Error((res.error && res.error.message) || '会话重命名失败')
+          if (res && res.ok === false) throw new Error((res.error && res.error.message) || i18nText('ui.failedToRenameSession'))
         })
       }
       const zoomBranchTitle = (prompt, index, count, route) => {
-        const task = String(prompt || '并发任务').replace(/\s+/g, ' ').trim().slice(0, 42)
-        const model = route ? route.slice(route.indexOf('/') + 1) : '跟随当前'
-        return '⚡ ' + task + ' · 分支 ' + (index + 1) + '/' + count + ' · ' + model
+        const task = String(prompt || i18nText('ui.concurrentTask')).replace(/\s+/g, ' ').trim().slice(0, 42)
+        const model = route ? route.slice(route.indexOf('/') + 1) : i18nText('ui.followCurrent')
+        return '⚡ ' + task + ' · ' + i18nText('ui.branch') + (index + 1) + '/' + count + ' · ' + model
       }
       const currentSessionIsBlank = (sessionId) => {
         const row = sessionId ? flowSessionRow(sessionId) : null
@@ -3736,9 +3775,9 @@ return {
       // 并带 linkSource 让 Host 把新轮次接进来源会话所属的大流镜历史（延长或派生，原历史不覆盖）。
       const startZoomLaunch = async () => {
         const replay = panelRef.current && panelRef.current.querySelector('[data-flow-replay-active="1"]')
-        if (replay) { setFlowUiNotice('回放为只读，请先退出回放再发送。'); return }
+        if (replay) { setFlowUiNotice(i18nText('ui.playbackIsReadOnlyExitReplayBeforeSending')); return }
         const prompt = zoomComposerText().trim()
-        if (!prompt) { setFlowUiNotice('先输入同一个任务再同时开始'); return }
+        if (!prompt) { setFlowUiNotice(i18nText('ui.enterOneSharedTaskBeforeStartingAllAtOnce')); return }
         const lanes = zoomLaneValues()
         const efforts = zoomEffortValues()
         const board = flowZoomHostEl()
@@ -3746,7 +3785,7 @@ return {
         const continueExisting = activeSids.length >= 2
         const count = continueExisting ? activeSids.length : Math.max(1, Math.min(4, lanes.length || 2))
         if (flowLaunchBatch && (flowLaunchBatch.registrationPending || flowLaunchBatch.items.some((item) => item.status !== 'success'))) {
-          setFlowUiNotice('请先处理上次任务的失败或未知结果，再创建下一次任务。')
+          setFlowUiNotice(i18nText('ui.resolveThePreviousTaskSFailuresOrUnknownResultsBefore'))
           return
         }
         // 近观（无 data-flow-board）才渲染「沿用当前会话」chip；全景 N→N 续跑天然复用现有分支
@@ -3783,14 +3822,16 @@ return {
         const forkCurrent = !continueExisting && Boolean(effSourceId) && !currentSessionIsBlank(effSourceId)
         // 按实际路径检查能力：已有会话的 1→N 只需要 fork；空白会话首次并发只需要 create；
         // N→N 继续只需要现有 Session binding。不能因无关 API 缺失让按钮静默返回。
-        if (!sessionsClient) { setError('Harness 会话服务不可用'); setFlowUiNotice('同时开始失败：Harness 会话服务不可用'); return }
-        if (forkCurrent && typeof sessionsClient.fork !== 'function') { setError('Harness 当前版本不支持从已有会话分支'); setFlowUiNotice('同时开始失败：缺少会话分支能力'); return }
-        if (!forkCurrent && !continueExisting && typeof sessionsClient.create !== 'function') { setError('Harness 当前版本不支持新建并发会话'); setFlowUiNotice('同时开始失败：缺少新建会话能力'); return }
+        if (!sessionsClient) { setError(i18nText('ui.harnessSessionServiceIsUnavailable')); setFlowUiNotice(i18nText('ui.startAllFailedHarnessSessionServiceIsUnavailable')); return }
+        if (forkCurrent && typeof sessionsClient.fork !== 'function') { setError(i18nText('ui.thisHarnessVersionDoesNotSupportForkingExistingSessions')); setFlowUiNotice(i18nText('ui.startAllFailedSessionForkingIsUnavailable')); return }
+        if (!forkCurrent && !continueExisting && typeof sessionsClient.create !== 'function') { setError(i18nText('ui.thisHarnessVersionDoesNotSupportCreatingConcurrentSessions')); setFlowUiNotice(i18nText('ui.startAllFailedSessionCreationIsUnavailable')); return }
         setFlowUiBusy(true); setFlowUiNotice(reuseCurrent
-          ? '正在沿用当前会话开工（再新建 ' + Math.max(0, count - 1) + ' 个分支）…'
+          ? i18nText('ui.startingWithTheCurrentSessionCreating') + Math.max(0, count - 1) + i18nText('ui.moreBranches')
           : continueExisting
-            ? '正在继续当前 ' + count + ' 个分支…'
-            : '正在' + (forkCurrent ? '从当前会话分叉 ' : '在当前工作区新建 ') + count + ' 个会话并开工…')
+            ? i18nText('ui.continuingCurrent') + count + i18nText('ui.branches4')
+            : (forkCurrent
+              ? i18nText('ui.forking') + count + i18nText('ui.sessionsFromTheCurrentSessionAndStarting')
+              : i18nText('ui.creating') + count + i18nText('ui.sessionsInTheCurrentWorkspaceAndStarting')))
         const created = []
         const failed = []
         try {
@@ -3812,7 +3853,7 @@ return {
           await runFlowLaunchBatch(batch, flowLaunchApi(batch), saveFlowLaunchBatch)
           for (const item of batch.items) {
             if (item.status === 'success') created.push(item.sid)
-            else failed.push('分支 ' + (item.index + 1) + '：' + (item.status === 'unknown' ? '结果未知，需核对' : item.error))
+            else failed.push(i18nText('ui.branch') + (item.index + 1) + i18nText('format.colon') + (item.status === 'unknown' ? i18nText('ui.resultUnknownNeedsVerification') : item.error))
           }
           await registerFlowLaunch(batch)
           // 空白“新会话”只承担开工入口；分支启动后直接进入第一条实际工作会话。
@@ -3837,11 +3878,14 @@ return {
             if (input && input.value.trim() === prompt) { input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); zoomPromptRef.current = '' }
           }
           setFlowUiNotice((reuseCurrent
-            ? '已沿用当前会话开工' + (created.length > 1 ? '，新建 ' + (created.length - 1) + ' 个分支' : '')
+            ? i18nText('ui.startedWithTheCurrentSession') + (created.length > 1 ? i18nText('ui.created') + (created.length - 1) + i18nText('ui.branches3') : '')
             : continueExisting
-              ? '已继续当前 ' + created.length + ' 个分支'
-              : '已' + (forkCurrent ? '从当前会话分叉并' : '在当前工作区新建并') + '开工 ' + created.length + ' 个会话') + (failed.length ? '，' + failed.length + ' 个失败：' + failed[0] : ''))
-        } catch (e) { setError('同时开始失败: ' + String((e && e.message) || e)) }
+              ? i18nText('ui.continuedCurrent') + created.length + i18nText('ui.branches3')
+              : (forkCurrent
+                ? i18nText('ui.forkedFromTheCurrentSessionAndStarted')
+                : i18nText('ui.createdInTheCurrentWorkspaceAndStarted')) + created.length + i18nText('ui.sessions'))
+            + (failed.length ? i18nText('format.comma') + failed.length + i18nText('ui.failed5') + failed[0] : ''))
+        } catch (e) { setError(i18nText('ui.startAllFailed') + String((e && e.message) || e)) }
         finally { setFlowUiBusy(false) }
       }
       const executeZoomLaunch = async () => {
@@ -3903,7 +3947,7 @@ return {
       })
       const retryFlowLaunch = async () => {
         if (!flowLaunchBatch || flowLaunchBusyRef.current) return
-        if (panelRef.current && panelRef.current.querySelector('[data-flow-replay-active="1"]')) { setFlowUiNotice('请先退出只读回放再恢复发送。'); return }
+        if (panelRef.current && panelRef.current.querySelector('[data-flow-replay-active="1"]')) { setFlowUiNotice(i18nText('ui.exitReadOnlyReplayBeforeRetryingTheSend')); return }
         flowLaunchBusyRef.current = true; setFlowUiBusy(true)
         try {
           await runFlowLaunchBatch(flowLaunchBatch, flowLaunchApi(flowLaunchBatch), saveFlowLaunchBatch)
@@ -3930,7 +3974,7 @@ return {
         }
         saveFlowLaunchBatch(flowLaunchBatch)
         await registerFlowLaunch(flowLaunchBatch)
-        setFlowUiNotice('已核对可用事件；未找到可靠回执的分支保留未知状态，不会重复发送。')
+        setFlowUiNotice(i18nText('ui.verifiedAvailableEventsBranchesWithoutAReliableReceiptStayUnknown'))
         } finally { flowLaunchBusyRef.current = false; setFlowUiBusy(false) }
       }
       React.useEffect(() => {
@@ -3945,23 +3989,23 @@ return {
       // 从对比网格某一轮同时派生所有会话，形成新的并发批次（不自动追加消息）。
       const executeZoomRoundFork = async (el) => {
         if (flowMutationBlocked()) return
-        if (!sessionsClient || typeof sessionsClient.fork !== 'function') { setError('Harness 当前版本不支持会话分支'); return }
+        if (!sessionsClient || typeof sessionsClient.fork !== 'function') { setError(i18nText('ui.thisHarnessVersionDoesNotSupportSessionForking')); return }
         let spec = []
         try { spec = JSON.parse(el.getAttribute('data-spec') || '[]') } catch (e) {}
         spec = Array.isArray(spec) ? spec.filter((x) => x && typeof x.sid === 'string' && Number.isFinite(Number(x.seq))).slice(0, 4) : []
-        if (spec.length < 2) { setFlowUiNotice('本轮至少需要两个可分支的会话'); return }
+        if (spec.length < 2) { setFlowUiNotice(i18nText('ui.thisRoundNeedsAtLeastTwoForkableSessions')); return }
         const turn = el.getAttribute('data-turn') || ''
         const targetCount = Math.max(2, Math.min(4, zoomLaneValues().length || spec.length))
         const baseHistoryId = el.getAttribute('data-history') || ''
         const baseRoundId = el.getAttribute('data-round') || ''
-        setFlowUiBusy(true); setFlowUiNotice('正在从第 ' + turn + ' 轮执行 ' + spec.length + '→' + targetCount + '…')
+        setFlowUiBusy(true); setFlowUiNotice(i18nText('ui.forkingFromRound') + turn + i18nText('format.roundExecuting') + spec.length + '→' + targetCount + '…')
         const created = [], failed = []
         try {
           for (let i = 0; i < targetCount; i++) {
             const item = spec[i % spec.length]
             try {
               const child = await sessionsClient.fork({ sessionId: item.sid, atSeq: Number(item.seq), increaseTitle: true })
-              await renameSession(child, '⚡ 第 ' + turn + ' 轮 · 分支 ' + (i + 1) + '/' + targetCount)
+              await renameSession(child, '⚡ ' + i18nText('ui.round') + turn + i18nText('ui.branch3') + (i + 1) + '/' + targetCount)
               created.push(child)
             }
             catch (e) { failed.push(String((e && e.message) || e)) }
@@ -3969,10 +4013,10 @@ return {
           if (created.length && typeof loadPanelRef.current === 'function') {
             await loadPanelRef.current('flow', 'fzoom-joined', { dataset: {
               sids: created.join(','),
-              meta: JSON.stringify({ prompt: '第 ' + turn + ' 轮并发', routes: created.map(() => ''), efforts: created.map(() => ''), sourceSids: spec.map((x) => x.sid), baseHistoryId, baseRoundId }),
+              meta: JSON.stringify({ prompt: i18nText('ui.round') + turn + i18nText('ui.concurrentRun'), routes: created.map(() => ''), efforts: created.map(() => ''), sourceSids: spec.map((x) => x.sid), baseHistoryId, baseRoundId }),
             } }, { silent: true })
           }
-          setFlowUiNotice('已从第 ' + turn + ' 轮完成 ' + spec.length + '→' + created.length + (failed.length ? '，失败 ' + failed.length + ' 个：' + failed[0] : ''))
+          setFlowUiNotice(i18nText('ui.finishedForkingRound') + turn + i18nText('format.roundCompleted') + spec.length + '→' + created.length + (failed.length ? i18nText('format.failureComma') + failed.length + i18nText('ui.failed6') + failed[0] : ''))
         } finally { setFlowUiBusy(false) }
       }
       // 单列本轮 1→N：N 取当前 composer 的并发数量，并继承所选历史的轮次前缀。
@@ -3980,43 +4024,43 @@ return {
         if (flowMutationBlocked()) return
         if (!sourceSid || !Number.isFinite(Number(seq)) || !sessionsClient || typeof sessionsClient.fork !== 'function') return
         const targetCount = Math.max(2, Math.min(4, zoomLaneValues().length || 2))
-        setFlowUiBusy(true); setFlowUiNotice('正在从第 ' + turn + ' 轮创建 1→' + targetCount + ' 分支…')
+        setFlowUiBusy(true); setFlowUiNotice(i18nText('ui.forkingFromRound') + turn + i18nText('ui.creating1') + targetCount + i18nText('ui.branches2'))
         try {
           const created = []
           for (let i = 0; i < targetCount; i++) {
             const child = await sessionsClient.fork({ sessionId: sourceSid, atSeq: Number(seq), increaseTitle: true })
-            await renameSession(child, '⚡ 第 ' + turn + ' 轮 · 分支 ' + (i + 1) + '/' + targetCount)
+            await renameSession(child, '⚡ ' + i18nText('ui.round') + turn + i18nText('ui.branch3') + (i + 1) + '/' + targetCount)
             created.push(child)
           }
           if (typeof loadPanelRef.current === 'function') {
             loadPanelRef.current('flow', 'fzoom-joined', { dataset: {
               sids: created.join(','),
-              meta: JSON.stringify({ prompt: '第 ' + turn + ' 轮分支', routes: created.map(() => ''), efforts: created.map(() => ''), sourceSids: [sourceSid], baseHistoryId, baseRoundId }),
+              meta: JSON.stringify({ prompt: i18nText('ui.round') + turn + i18nText('ui.branches'), routes: created.map(() => ''), efforts: created.map(() => ''), sourceSids: [sourceSid], baseHistoryId, baseRoundId }),
             } }, { silent: true })
           }
-          setFlowUiNotice('已从第 ' + turn + ' 轮建立 1→' + targetCount + ' 对比分支')
-        } catch (e) { setError('本轮分支失败: ' + String((e && e.message) || e)) }
+          setFlowUiNotice(i18nText('ui.fromRound') + turn + i18nText('ui.created1') + targetCount + i18nText('ui.compareBranches'))
+        } catch (e) { setError(i18nText('ui.forkingThisRoundFailed') + String((e && e.message) || e)) }
         finally { setFlowUiBusy(false) }
       }
       // 不切换 Harness 当前会话：在当前工作区创建一个空 Session，并直接加入当前并发组。
       const executeZoomAddNewSession = async () => {
         if (flowMutationBlocked()) return
-        if (!sessionsClient || typeof sessionsClient.create !== 'function') { setFlowUiNotice('当前版本不支持新建 Session'); return }
+        if (!sessionsClient || typeof sessionsClient.create !== 'function') { setFlowUiNotice(i18nText('ui.thisVersionDoesNotSupportCreatingSessions')); return }
         const sourceSessionId = harnessSelectedSessionId || currentSessionId || flowScope()
         let workspaceId = ''
         if (sourceSessionId && Array.isArray(hookWorkspaceItems)) {
           const owner = hookWorkspaceItems.find((w) => w && Array.isArray(w.sessionIds) && w.sessionIds.some((sid) => String(sid) === sourceSessionId))
           if (owner && owner.workspaceId != null) workspaceId = String(owner.workspaceId)
         }
-        setFlowUiBusy(true); setFlowUiNotice('正在新建 Session 并加入当前并发…')
+        setFlowUiBusy(true); setFlowUiNotice(i18nText('ui.creatingASessionAndJoiningTheCurrentConcurrentRun'))
         try {
           const sid = await sessionsClient.create(workspaceId ? { workspaceId } : (currentCwd ? { cwd: currentCwd } : {}))
-          await renameSession(sid, '⚡ 加入当前并发 · 新会话')
+          await renameSession(sid, '⚡ ' + i18nText('ui.joinedTheCurrentConcurrentRunNewSession'))
           if (typeof loadPanelRef.current === 'function') {
             await loadPanelRef.current('flow', 'fzoom-run-add', { dataset: { sid } }, { silent: true })
           }
-          setFlowUiNotice('已新建并加入 Session ' + String(sid).replace(/^session-/, '').slice(0, 8))
-        } catch (e) { setError('新建并加入失败: ' + String((e && e.message) || e)) }
+          setFlowUiNotice(i18nText('ui.createdAndJoinedSession') + String(sid).replace(/^session-/, '').slice(0, 8))
+        } catch (e) { setError(i18nText('ui.failedToCreateAndJoin') + String((e && e.message) || e)) }
         finally { setFlowUiBusy(false) }
       }
       // 带入/发送到选中：文本源 = ⇪ 带入暂存优先，其次开工台输入；目标 = 点选集合（排除带入源自身）
@@ -4024,9 +4068,9 @@ return {
         if (send && flowMutationBlocked()) return
         const text = (zoomRelay && zoomRelay.text ? zoomRelay.text : zoomComposerText()).trim()
         const targets = zoomPick.filter((sid) => !zoomRelay || sid !== zoomRelay.source)
-        if (!text) { setFlowUiNotice('先输入任务，或点卡片的 ⇪ 带入它的最新结论'); return }
-        if (!targets.length) { setFlowUiNotice('先点选至少一个目标会话'); return }
-        setFlowUiBusy(true); setFlowUiNotice(send ? '正在直接发送到选中会话…' : '正在带入选中会话草稿…')
+        if (!text) { setFlowUiNotice(i18nText('ui.enterATaskFirstOrClickACardSTo')); return }
+        if (!targets.length) { setFlowUiNotice(i18nText('ui.pickAtLeastOneTargetSessionFirst')); return }
+        setFlowUiBusy(true); setFlowUiNotice(send ? i18nText('ui.sendingDirectlyToTheSelectedSessions') : i18nText('ui.appendingToTheSelectedSessionsDrafts'))
         let okCount = 0, failCount = 0, firstErr = ''
         try {
           for (const sid of targets) {
@@ -4036,7 +4080,7 @@ return {
               okCount++
             } catch (e) { failCount++; if (!firstErr) firstErr = String((e && e.message) || e) }
           }
-          setFlowUiNotice((send ? '已直接发送 ' : '已带入草稿 ') + okCount + ' 个会话' + (failCount ? '，' + failCount + ' 个失败：' + firstErr : ''))
+          setFlowUiNotice((send ? i18nText('ui.sentDirectlyTo') : i18nText('ui.appendedToDraftsOf')) + okCount + i18nText('ui.sessionS') + (failCount ? i18nText('format.comma') + failCount + i18nText('ui.failed5') + firstErr : ''))
           setZoomPick([]); setZoomRelay(null)
           if (!zoomRelay) {
             const board = flowZoomHostEl()
@@ -4524,6 +4568,7 @@ return {
       }
 
       async function loadPanel(toolId, action, el, opts) {
+        const requestLanguage = TB_UI_LANG
         if (!toolId) { setHtml(null); return }
         attemptedRef.current[toolId] = true // 标记已发起请求（refreshTools 兜底据此判定是否补打）
         const silent = Boolean(opts && opts.silent) // 静默刷新（自动轮询）：不转圈、不清错误
@@ -4584,6 +4629,7 @@ return {
           const callP = host.call(RT.rpc('panel'), {
             tool: toolId,
             action: action || '',
+            lang: TB_UI_LANG,
             fields,
             state: stateRef.current[toolId] || null,
             root: currentCwd || undefined,
@@ -4597,7 +4643,7 @@ return {
               : undefined,
           })
           const timeoutP = new Promise((_, reject) => {
-            try { ctx.timeout(() => reject(new Error('面板请求超时（5s）')), 5000) } catch (e) {}
+            try { ctx.timeout(() => reject(new Error(i18nText('ui.panelRequestTimedOut5s'))), 5000) } catch (e) {}
           })
           const res = await Promise.race([callP, timeoutP])
           if (seqRef.current[toolId] !== seq) return // 已有更新的请求发出：过期响应直接丢弃（联动切换竞态修复）；DOM 由新请求的响应接管
@@ -4606,7 +4652,7 @@ return {
             if (persistFlowRules) writeFlowRules(JSON.stringify((res.state && res.state.presentationRules) || []))
             retryCountRef.current[toolId] = 0 // 成功：清零一次性重试计数
             stateRef.current[toolId] = res.state
-            htmlRef.current[toolId] = res.html
+            if (requestLanguage === TB_UI_LANG) htmlRef.current[toolId] = res.html
             if (toolId === 'flow' && ['fzoom', 'fzoom-open', 'fzoom-joined', 'fzoom-run', 'fzoom-round', 'fzoom-view', 'fzoom-focus-back', 'fzoom-focus-current', 'fzoom-run-add', 'fzoom-run-remove'].includes(action)) writeFlowZoomLog(res.state)
             // 会话 scope 变化（Harness 自己切换会话）默认进入新流镜底部；
             // Flowglass 内部 fback 则由 flowScrollIntentRef 恢复上级保存位置。
@@ -4637,7 +4683,7 @@ return {
             // 若先 setHtml 再导航，原生 Session Tab 会经历“旧页聚焦 → 卸载 → 新页重开”；
             // 后面的双定时重开又会重复挂载，表现为明显闪屏。
             const deferFlowNavigationRender = toolId === 'flow' && action === 'fzoom-open' && !!res.navigateSession
-            if (!deferFlowNavigationRender) {
+            if (!deferFlowNavigationRender && requestLanguage === TB_UI_LANG) {
               if (toolId === 'flow' && action === 'fdetail' && el) {
                 flowFocusRef.current = {
                   scope: currentCwd + '\u0001' + nextScope,
@@ -4662,7 +4708,7 @@ return {
               catch (e) {
                 if (flowHarnessNavTargetRef.current === target) flowHarnessNavTargetRef.current = null
                 if (target) flowFollowStateBySessionRef.current.delete(target)
-                setError('Flowglass 已切换，但 Harness 跟随失败: ' + String((e && e.message) || e))
+                setError(i18nText('ui.flowglassSwitchedButHarnessFollowFailed') + String((e && e.message) || e))
               }
               // 原生右侧栏是 Session 绑定视图；真正观察到 currentSessionId 变更后，
               // 下方会话 effect 只重开一次，避免导航前后的重复挂载闪屏。
@@ -4704,12 +4750,12 @@ return {
               try {
                 if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
                   await navigator.clipboard.writeText(res.copy)
-                  setCopied('已复制 ' + res.copy.length + ' 字符')
+                  setCopied(i18nText('ui.copied2') + res.copy.length + i18nText('ui.characterS'))
                 } else {
-                  setCopied('当前环境无剪贴板 API')
+                  setCopied(i18nText('ui.noClipboardApiInThisEnvironment'))
                 }
               } catch (e) {
-                setCopied('复制失败: ' + String((e && e.message) || e))
+                setCopied(i18nText('ui.copyFailed') + String((e && e.message) || e))
               }
             } else {
               setCopied(null)
@@ -4717,13 +4763,13 @@ return {
             return res
           } else {
             if (toolId === 'flow') setFlowSyncFailure(true)
-            setError((res && res.error) || '面板加载失败')
+            setError((res && res.error) || i18nText('ui.failedToLoadPanel'))
             retryOnce(toolId)
           }
         } catch (e) {
           if (seqRef.current[toolId] === seq) {
             if (toolId === 'flow') setFlowSyncFailure(true)
-            setError('面板请求异常: ' + String((e && e.message) || e))
+            setError(i18nText('ui.panelRequestError') + String((e && e.message) || e))
             retryOnce(toolId)
           }
         } finally {
@@ -4733,6 +4779,9 @@ return {
           unlock()
           if (interactiveActionSeqRef.current[toolId] === seq) delete interactiveActionSeqRef.current[toolId]
           if (seqRef.current[toolId] === seq) setBusyTool((cur) => (cur === toolId ? null : cur))
+          if (seqRef.current[toolId] === seq && requestLanguage !== TB_UI_LANG && openRef.current && activeRef.current === toolId) {
+            void loadPanelRef.current(toolId, '__refresh', null, { silent: true })
+          }
         }
       }
       // 一次性失败重试（v6.5.3，非轮询）：瞬时失败（首次打开通道未就绪/超时）时延迟重试，
@@ -4752,6 +4801,10 @@ return {
       // loadPanel 的最新引用：原生 change 监听只挂一次，经 ref 调用避免闭包捕获过期渲染帧
       const loadPanelRef = React.useRef(null)
       loadPanelRef.current = loadPanel
+      React.useEffect(() => {
+        htmlRef.current = {}
+        if (isOpen && active) void loadPanelRef.current(active, '__refresh', null, { silent: true })
+      }, [language])
 
       // 关键修复：面板是 dangerouslySetInnerHTML 注入的裸 DOM，其中的 <select> 没有 React fiber；
       // React 18 ChangeEventPlugin 只在「目标是 React 受管的 select/input」时派发合成 onChange
@@ -4840,10 +4893,10 @@ return {
             root: currentCwd || undefined,
             session: currentSessionId || undefined,
           })
-          if (r && !r.ok) setError(r.error || '插件操作失败')
+          if (r && !r.ok) setError(r.error || i18nText('ui.pluginOperationFailed'))
           else if (r && r.warning) setRebuildLines(['⚠ ' + String(r.warning)]) // 启停已生效但启停记忆写盘失败：不静默
         } catch (e) {
-          setError('插件操作异常: ' + String((e && e.message) || e))
+          setError(i18nText('ui.pluginOperationError') + String((e && e.message) || e))
         }
         refreshPlugins()
         refreshTools() // 停止 → 注册表级联移除 Tab；启动 → 500ms 重试注册后自动回来
@@ -4869,9 +4922,9 @@ return {
             root: currentCwd || undefined,
             session: currentSessionId || undefined,
           })
-          if (r && !r.ok) setError(r.error || '插件重跑失败')
+          if (r && !r.ok) setError(r.error || i18nText('ui.failedToRestartPlugin'))
         } catch (e) {
-          setError('插件重跑异常: ' + String((e && e.message) || e))
+          setError(i18nText('ui.pluginRestartError') + String((e && e.message) || e))
         }
         refreshPlugins()
         settleAfterRestart()
@@ -4883,18 +4936,18 @@ return {
         try {
           const r = await host.call(RT.rpc('plugin-toggle-all'), { enable, root: currentCwd || undefined, session: currentSessionId || undefined })
           const lines = []
-          if (!r) lines.push('批量操作无响应')
+          if (!r) lines.push(i18nText('ui.batchOperationReturnedNoResponse'))
           else {
             if (r.error) lines.push('✗ ' + r.error)
             if (r.warning) lines.push('⚠ ' + String(r.warning))
-            if (Array.isArray(r.done) && r.done.length) lines.push((enable ? '已启动: ' : '已停止: ') + r.done.join('、'))
-            if (Array.isArray(r.skippedClient) && r.skippedClient.length) lines.push('跳过（含 Client 半，需到 Cordis 面板）: ' + r.skippedClient.join('、'))
-            if (Array.isArray(r.failed) && r.failed.length) lines.push('失败: ' + r.failed.join('；'))
-            if (lines.length === 0) lines.push('没有可操作的插件')
+            if (Array.isArray(r.done) && r.done.length) lines.push((enable ? i18nText('ui.started2') : i18nText('ui.stopped2')) + r.done.join(i18nText('format.listSeparator')))
+            if (Array.isArray(r.skippedClient) && r.skippedClient.length) lines.push(i18nText('ui.skippedHasAClientHalfUseTheCordisPanel') + r.skippedClient.join(i18nText('format.listSeparator')))
+            if (Array.isArray(r.failed) && r.failed.length) lines.push(i18nText('ui.failed4') + r.failed.join(i18nText('format.semicolon')))
+            if (lines.length === 0) lines.push(i18nText('ui.noPluginsToOperateOn'))
           }
           setRebuildLines(lines)
         } catch (e) {
-          setRebuildLines(['批量操作异常: ' + String((e && e.message) || e)])
+          setRebuildLines([i18nText('ui.batchOperationError') + String((e && e.message) || e)])
         }
         refreshPlugins()
         refreshTools()
@@ -4911,9 +4964,9 @@ return {
             root: currentCwd || undefined,
             session: currentSessionId || undefined,
           })
-          if (r && !r.ok) setError(r.error || '默认启停设置失败')
+          if (r && !r.ok) setError(r.error || i18nText('ui.failedToSetDefaultStartState'))
         } catch (e) {
-          setError('默认启停设置异常: ' + String((e && e.message) || e))
+          setError(i18nText('ui.defaultStartStateError') + String((e && e.message) || e))
         }
         refreshPlugins()
       }
@@ -4924,17 +4977,17 @@ return {
         try {
           const r = await host.call(RT.rpc('plugin-restart-all'), { root: currentCwd || undefined, session: currentSessionId || undefined })
           const lines = []
-          if (!r) lines.push('批量重跑无响应')
+          if (!r) lines.push(i18nText('ui.batchRestartReturnedNoResponse'))
           else {
             if (r.error) lines.push('✗ ' + r.error)
-            if (Array.isArray(r.done) && r.done.length) lines.push('已重跑: ' + r.done.join('、') + '（面板大本体如预览/diff 已随闭包重置）')
-            if (Array.isArray(r.skippedClient) && r.skippedClient.length) lines.push('跳过（含 Client 半，需到 Cordis 面板）: ' + r.skippedClient.join('、'))
-            if (Array.isArray(r.failed) && r.failed.length) lines.push('失败: ' + r.failed.join('；'))
-            if (lines.length === 0) lines.push('没有运行中的 Host-only 插件')
+            if (Array.isArray(r.done) && r.done.length) lines.push(i18nText('ui.restarted') + r.done.join(i18nText('format.listSeparator')) + i18nText('ui.panelBodiesSuchAsPreviewDiffWereResetWithTheir'))
+            if (Array.isArray(r.skippedClient) && r.skippedClient.length) lines.push(i18nText('ui.skippedHasAClientHalfUseTheCordisPanel') + r.skippedClient.join(i18nText('format.listSeparator')))
+            if (Array.isArray(r.failed) && r.failed.length) lines.push(i18nText('ui.failed4') + r.failed.join(i18nText('format.semicolon')))
+            if (lines.length === 0) lines.push(i18nText('ui.noRunningHostOnlyPlugins'))
           }
           setRebuildLines(lines)
         } catch (e) {
-          setRebuildLines(['批量重跑异常: ' + String((e && e.message) || e)])
+          setRebuildLines([i18nText('ui.batchRestartError') + String((e && e.message) || e)])
         }
         refreshPlugins()
         settleAfterRestart()
@@ -4965,20 +5018,20 @@ return {
         try {
           const r = await host.call(RT.rpc('rebuild'), { root: currentCwd || undefined, session: currentSessionId || undefined })
           const lines = []
-          if (!r) lines.push('重建请求无响应')
+          if (!r) lines.push(i18nText('ui.rebuildRequestReturnedNoResponse'))
           else {
             if (r.error) lines.push('✗ ' + r.error)
-            if (Array.isArray(r.defined) && r.defined.length) lines.push('新定义: ' + r.defined.join('、'))
-            if (Array.isArray(r.started) && r.started.length) lines.push('已启动: ' + r.started.join('、'))
-            if (Array.isArray(r.skipped) && r.skipped.length) lines.push('跳过（已定义/框架自身）: ' + r.skipped.join('、'))
-            if (Array.isArray(r.suppressed) && r.suppressed.length) lines.push('保持关闭（启停记忆）: ' + r.suppressed.join('、'))
-            if (Array.isArray(r.failed) && r.failed.length) lines.push('失败: ' + r.failed.join('；'))
-            if (typeof r.ms === 'number') lines.push('耗时: ' + r.ms + 'ms（payload 读盘 + define + run 串行）')
-            if (lines.length === 0) lines.push('plugins.json 内插件均已存在，无需重建')
+            if (Array.isArray(r.defined) && r.defined.length) lines.push(i18nText('ui.newlyDefined') + r.defined.join(i18nText('format.listSeparator')))
+            if (Array.isArray(r.started) && r.started.length) lines.push(i18nText('ui.started2') + r.started.join(i18nText('format.listSeparator')))
+            if (Array.isArray(r.skipped) && r.skipped.length) lines.push(i18nText('ui.skippedAlreadyDefinedFrameworkItself') + r.skipped.join(i18nText('format.listSeparator')))
+            if (Array.isArray(r.suppressed) && r.suppressed.length) lines.push(i18nText('ui.keptOffStartStopMemory') + r.suppressed.join(i18nText('format.listSeparator')))
+            if (Array.isArray(r.failed) && r.failed.length) lines.push(i18nText('ui.failed4') + r.failed.join(i18nText('format.semicolon')))
+            if (typeof r.ms === 'number') lines.push(i18nText('ui.took') + r.ms + i18nText('ui.msPayloadReadDefineRunSerial'))
+            if (lines.length === 0) lines.push(i18nText('ui.allPluginsInPluginsJsonAlreadyExistNoRebuildNeeded'))
           }
           setRebuildLines(lines)
         } catch (e) {
-          setRebuildLines(['重建异常: ' + String((e && e.message) || e)])
+          setRebuildLines([i18nText('ui.rebuildError') + String((e && e.message) || e)])
         } finally {
           setRebuilding(false)
         }
@@ -5159,42 +5212,43 @@ return {
           }
         } catch (e) { ok = false }
         btn.classList.add(ok ? 'fl-copied' : 'fl-copy-fail')
-        btn.setAttribute('title', ok ? '已复制' : '复制失败')
-        btn.setAttribute('aria-label', ok ? '已复制' : '复制失败')
+        btn.setAttribute('title', ok ? i18nText('ui.copied') : i18nText('ui.copyFailed2'))
+        btn.setAttribute('aria-label', ok ? i18nText('ui.copied') : i18nText('ui.copyFailed2'))
         ctx.timeout(() => {
           btn.classList.remove('fl-copied', 'fl-copy-fail')
-          btn.setAttribute('title', '复制内容到剪贴板')
-          btn.setAttribute('aria-label', '复制内容到剪贴板')
+          btn.setAttribute('title', i18nText('ui.copyContentToClipboard'))
+          btn.setAttribute('aria-label', i18nText('ui.copyContentToClipboard'))
         }, 1200)
       }
 
       const flowMutationBlocked = () => {
         if (!panelRef.current || !panelRef.current.querySelector('[data-flow-replay-active="1"]')) return false
-        setFlowUiNotice('回放为只读，请先退出回放再执行任务。')
+        setFlowUiNotice(i18nText('ui.playbackIsReadOnlyExitReplayBeforeRunningTasks'))
         return true
       }
       const prepareFlowConclusions = async () => {
         const box = panelRef.current
         const chosen = box ? [...box.querySelectorAll('[data-flow-conclusion]:checked')].slice(0, 4) : []
-        if (chosen.length < 2) { setFlowUiNotice('请选择 2–4 条已完成结论进行对比。'); return }
+        if (chosen.length < 2) { setFlowUiNotice(i18nText('ui.select24CompletedConclusionsToCompare')); return }
         setFlowUiBusy(true)
         try {
           const results = []
           for (const node of chosen) {
             const sid = node.getAttribute('data-sid')
             const seq = Number(node.getAttribute('data-seq'))
-            const round = node.getAttribute('data-round') || '来源轮次未对齐'
+            const round = node.getAttribute('data-round') || i18nText('ui.sourceRoundMisaligned')
             const response = await host.call(RT.rpc('panel'), {
               tool: 'flow', action: 'fcontext', fields: { __el: { seqs: String(seq), requireCompleted: '1' } },
+              lang: TB_UI_LANG,
               state: { sid, home: sid, live: false, follow: false, zoom: false }, root: currentCwd || undefined, session: sid,
             })
             if (!response || !response.ok || !response.flowContext || !response.flowContext.text
-              || !Array.isArray(response.flowContext.seqs) || response.flowContext.seqs.length !== 1 || response.flowContext.seqs[0] !== seq) throw new Error('已完成结论不可用或节点已变化：' + sid)
+              || !Array.isArray(response.flowContext.seqs) || response.flowContext.seqs.length !== 1 || response.flowContext.seqs[0] !== seq) throw new Error(i18nText('ui.completedConclusionUnavailableOrNodeChanged') + sid)
             results.push({ sid, seq, round, text: response.flowContext.text })
           }
-          const text = results.map((item, index) => '## 分支 ' + (index + 1) + '\n来源：' + item.sid + ' · ' + item.round + ' · 节点 ' + item.seq + '\n\n' + item.text).join('\n\n')
+          const text = results.map((item, index) => i18nText('ui.branch2') + (index + 1) + i18nText('ui.source') + item.sid + ' · ' + item.round + i18nText('ui.node2') + item.seq + '\n\n' + item.text).join('\n\n')
           setFlowWorkbench({ mode: 'compare', results, text, target: currentSessionId || '' })
-        } catch (e) { setFlowUiNotice('结论读取失败：' + String(e.message || e)) }
+        } catch (e) { setFlowUiNotice(i18nText('ui.failedToReadConclusions') + String(e.message || e)) }
         finally { setFlowUiBusy(false) }
       }
       const prepareFlowExport = () => {
@@ -5205,7 +5259,7 @@ return {
           .filter((node) => node.getClientRects().length && !node.closest('.fl-rail'))
           .map((node) => {
             const rect = node.getBoundingClientRect()
-            return { kind: node.getAttribute('data-flow-role') || (node.hasAttribute('data-map-node') ? '关系节点' : '工具'),
+            return { kind: node.getAttribute('data-flow-role') || (node.hasAttribute('data-map-node') ? i18nText('ui.mapNode') : i18nText('ui.tool')),
               status: node.getAttribute('data-flow-status') || node.getAttribute('data-flow-state') || (node.closest('[data-flow-status]') && node.closest('[data-flow-status]').getAttribute('data-flow-status')) || (node.closest('.fl-tool-row') && node.closest('.fl-tool-row').querySelector('[data-flow-status]') && node.closest('.fl-tool-row').querySelector('[data-flow-status]').getAttribute('data-flow-status')) || 'unknown',
               x: Math.round(rect.left - bounds.left), y: Math.round(rect.top - bounds.top), width: Math.round(rect.width), height: Math.round(rect.height),
               visible: rect.bottom > bounds.top && rect.top < bounds.bottom && rect.right > bounds.left && rect.left < bounds.right,
@@ -5218,9 +5272,9 @@ return {
         const cards = workbench.cards.map(({ summary, visible, ...card }) => ({ ...card, ...(workbench.includeText ? { summary } : {}) }))
         if (workbench.format === 'svg') {
           const escape = (value) => String(value).replace(/[&<>\"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[char]))
-          return '<svg xmlns="http://www.w3.org/2000/svg" width="' + workbench.width + '" height="' + workbench.height + '" viewBox="0 0 ' + workbench.width + ' ' + workbench.height + '"><rect width="100%" height="100%" fill="#f6f7f9"/><title>Flowglass 当前可见节点快照</title>' + cards.map((card) => '<g><rect x="' + card.x + '" y="' + card.y + '" width="' + card.width + '" height="' + Math.max(card.height, 32) + '" rx="8" fill="white" stroke="#758195"/><text x="' + (card.x + 8) + '" y="' + (card.y + 20) + '" font-family="sans-serif" font-size="12" fill="#263244">' + escape(card.kind + ' · ' + card.status) + '</text>' + (card.summary ? '<text x="' + (card.x + 8) + '" y="' + (card.y + 38) + '" font-family="sans-serif" font-size="11" fill="#465366">' + escape(card.summary.slice(0, Math.max(4, Math.floor(card.width / 12)))) + '</text>' : '') + '</g>').join('') + '</svg>'
+          return '<svg xmlns="http://www.w3.org/2000/svg" width="' + workbench.width + '" height="' + workbench.height + '" viewBox="0 0 ' + workbench.width + ' ' + workbench.height + '"><rect width="100%" height="100%" fill="#f6f7f9"/><title>' + i18nText('ui.flowglassSnapshotOfCurrentlyVisibleNodes') + '</title>' + cards.map((card) => '<g><rect x="' + card.x + '" y="' + card.y + '" width="' + card.width + '" height="' + Math.max(card.height, 32) + '" rx="8" fill="white" stroke="#758195"/><text x="' + (card.x + 8) + '" y="' + (card.y + 20) + '" font-family="sans-serif" font-size="12" fill="#263244">' + escape(card.kind + ' · ' + card.status) + '</text>' + (card.summary ? '<text x="' + (card.x + 8) + '" y="' + (card.y + 38) + '" font-family="sans-serif" font-size="11" fill="#465366">' + escape(card.summary.slice(0, Math.max(4, Math.floor(card.width / 12)))) + '</text>' : '') + '</g>').join('') + '</svg>'
         }
-        return JSON.stringify({ schema: 'flowglass-diagnostic/1', version: '0.6.1', view: workbench.view, counts: workbench.counts, scope: '当前视口中的可见节点', includesSummaries: workbench.includeText, nodes: cards }, null, 2)
+        return JSON.stringify({ schema: 'flowglass-diagnostic/1', version: '0.6.1', view: workbench.view, counts: workbench.counts, scope: i18nText('ui.visibleNodesInTheCurrentViewport'), includesSummaries: workbench.includeText, nodes: cards }, null, 2)
       }
       const downloadFlowExport = () => {
         if (!flowWorkbench || flowWorkbench.mode !== 'export') return
@@ -5261,7 +5315,7 @@ return {
         if (Date.now() < suppressFlowClickUntilRef.current) { e.preventDefault(); return }
         const branch = t && t.closest ? t.closest('[data-flow-branch]') : null
         if (active === 'flow' && branch) {
-          if (panelRef.current.querySelector('[data-flow-replay-active="1"]')) { e.preventDefault(); setFlowUiNotice('回放为只读，请先退出回放再创建分支。'); return }
+          if (panelRef.current.querySelector('[data-flow-replay-active="1"]')) { e.preventDefault(); setFlowUiNotice(i18nText('ui.playbackIsReadOnlyExitReplayBeforeCreatingBranches')); return }
           e.preventDefault()
           e.stopPropagation()
           const detail = branch.closest('[data-flow-detail-session]')
@@ -5317,7 +5371,7 @@ return {
           e.preventDefault()
           e.stopPropagation()
           Promise.resolve(executeZoomLaunch()).catch((err) => {
-            const message = '同时开始失败: ' + String((err && err.message) || err)
+            const message = i18nText('ui.startAllFailed') + String((err && err.message) || err)
             setError(message)
             setFlowUiNotice(message)
             setFlowUiBusy(false)
@@ -5329,7 +5383,7 @@ return {
           e.preventDefault()
           e.stopPropagation()
           Promise.resolve(executeZoomAddNewSession()).catch((err) => {
-            const message = '新建并加入失败: ' + String((err && err.message) || err)
+            const message = i18nText('ui.failedToCreateAndJoin') + String((err && err.message) || err)
             setError(message); setFlowUiNotice(message); setFlowUiBusy(false)
           })
           return
@@ -5555,7 +5609,7 @@ return {
         const groups = new Map()
         for (const id of flowSessionIds) {
           const row = flowSessionRow(id) || {}
-          const cwd = typeof row.cwd === 'string' && row.cwd ? row.cwd : '其他会话'
+          const cwd = typeof row.cwd === 'string' && row.cwd ? row.cwd : i18nText('ui.otherSessions')
           if (!groups.has(cwd)) groups.set(cwd, [])
           groups.get(cwd).push({ id, row })
         }
@@ -5565,7 +5619,7 @@ return {
           return a.localeCompare(b)
         }).map(([cwd, sessions]) => ({
           cwd,
-          label: cwd === '其他会话' ? cwd : (cwd.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || cwd),
+          label: cwd === i18nText('ui.otherSessions') ? cwd : (cwd.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || cwd),
           sessions,
         }))
       })()
@@ -5586,21 +5640,21 @@ return {
       })).filter((group) => group.sessions.length)
       const addSelectedFlowSession = async () => {
         if (!flowAddTargetSession || !flowAddRound || flowAddRound.sids.length >= 4 || typeof loadPanelRef.current !== 'function') return
-        setFlowUiBusy(true); setFlowUiNotice('正在加入当前并发…')
+        setFlowUiBusy(true); setFlowUiNotice(i18nText('ui.joiningTheCurrentConcurrentRun'))
         try {
           await loadPanelRef.current('flow', 'fzoom-run-add', { dataset: { sid: flowAddTargetSession } }, { silent: true })
-          setFlowAddPopup(false); setFlowAddTargetSession(''); setFlowUiNotice('已加入当前并发')
-        } catch (e) { setError('加入当前并发失败: ' + String((e && e.message) || e)) }
+          setFlowAddPopup(false); setFlowAddTargetSession(''); setFlowUiNotice(i18nText('ui.joinedTheCurrentConcurrentRun'))
+        } catch (e) { setError(i18nText('ui.failedToJoinTheCurrentConcurrentRun') + String((e && e.message) || e)) }
         finally { setFlowUiBusy(false) }
       }
 
       const flowZoomControl = active !== 'flow' || managing || flowBringPopup || flowAddPopup ? null : React.createElement('div', { className: 'tb-flow-zoom-float' + (flowSelectedSeqs.length ? ' with-selection' : '') },
-        React.createElement('div', { className: 'tb-flow-zoom', title: '缩放流镜画布，不改变 header 和滚动区尺寸' },
+        React.createElement('div', { className: 'tb-flow-zoom', title: i18nText('ui.zoomTheFlowCanvasHeaderAndScrollAreaKeepTheir') },
           React.createElement('button', { type: 'button', className: 'tb-flow-zoom-btn', disabled: flowZoom <= 60, onClick: () => stepFlowZoom(-1) }, '−'),
-          React.createElement('button', { type: 'button', className: 'tb-flow-zoom-value tb-flow-zoom-btn', title: '恢复 100%', onClick: () => setFlowZoomLevel(100) }, flowZoom + '%'),
+          React.createElement('button', { type: 'button', className: 'tb-flow-zoom-value tb-flow-zoom-btn', title: i18nText('ui.resetTo100'), onClick: () => setFlowZoomLevel(100) }, flowZoom + '%'),
           React.createElement('button', { type: 'button', className: 'tb-flow-zoom-btn', disabled: flowZoom >= 150, onClick: () => stepFlowZoom(1) }, '+'),
           React.createElement('button', {
-            type: 'button', className: 'tb-flow-zoom-btn', title: flowZen ? '退出 Zen 原生全屏（Esc）' : '进入 Zen 原生全屏', onClick: toggleFlowZen,
+            type: 'button', className: 'tb-flow-zoom-btn', title: flowZen ? i18nText('ui.exitZenNativeFullscreenEsc') : i18nText('ui.enterZenNativeFullscreen'), onClick: toggleFlowZen,
           }, React.createElement('svg', { viewBox: '0 0 16 16', width: 13, height: 13, fill: 'none', stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
             flowZen
               ? React.createElement('path', { d: 'M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4' })
@@ -5610,24 +5664,24 @@ return {
       )
 
       const flowSelectionBar = active !== 'flow' || managing || !flowSelectedSeqs.length ? null : React.createElement('div', { className: 'tb-flow-selection-bar' },
-        React.createElement('span', { className: 'tb-flow-selection-count', title: '已选 ' + flowSelectedSeqs.length + ' 项' }, flowSelectedSeqs.length),
+        React.createElement('span', { className: 'tb-flow-selection-count', title: i18nText('ui.selected') + flowSelectedSeqs.length + i18nText('ui.itemS') }, flowSelectedSeqs.length),
         React.createElement('button', {
           type: 'button', className: 'tb-flow-icon-btn', disabled: flowUiBusy,
-          title: '所选新会话：只写入框选内容草稿，不继承其他历史', onClick: createSelectedFlowSession,
+          title: i18nText('ui.newSessionFromSelectionWritesOnlyTheSelectedContentInto'), onClick: createSelectedFlowSession,
         }, React.createElement('svg', { viewBox: '0 0 16 16', width: 14, height: 14, fill: 'none', stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
           React.createElement('rect', { x: 2, y: 2.5, width: 9, height: 9, rx: 2 }),
           React.createElement('path', { d: 'M8.5 13.5h5v-5M11 11h2.5' }),
         )),
         React.createElement('button', {
           type: 'button', className: 'tb-flow-icon-btn', disabled: flowUiBusy,
-          title: '带入会话', onClick: () => { setFlowBringPopup(true); setFlowTreeOpen({}); setFlowUiNotice('') },
+          title: i18nText('ui.bringIntoSession'), onClick: () => { setFlowBringPopup(true); setFlowTreeOpen({}); setFlowUiNotice('') },
         }, React.createElement('svg', { viewBox: '0 0 16 16', width: 14, height: 14, fill: 'none', stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
           React.createElement('path', { d: 'M2 4.5h7.5a3 3 0 0 1 3 3v4' }),
           React.createElement('path', { d: 'M4.5 2 2 4.5 4.5 7M10 10l2.5 2.5L15 10' }),
         )),
         React.createElement('button', {
           type: 'button', className: 'tb-flow-icon-btn', disabled: flowUiBusy,
-          title: '清除框选', onClick: () => { setFlowSelectedSeqs([]); setFlowBringPopup(false) },
+          title: i18nText('ui.clearSelection'), onClick: () => { setFlowSelectedSeqs([]); setFlowBringPopup(false) },
         }, React.createElement('svg', { viewBox: '0 0 16 16', width: 13, height: 13, fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', 'aria-hidden': true },
           React.createElement('path', { d: 'M3.5 3.5l9 9M12.5 3.5l-9 9' }),
         )),
@@ -5636,10 +5690,10 @@ return {
 
       const flowBringDialog = active !== 'flow' || managing || !flowSelectedSeqs.length || !flowBringPopup ? null : React.createElement('div', { className: 'tb-flow-bring-popup' },
         React.createElement('div', { className: 'tb-flow-popup-head' },
-          React.createElement('span', null, '带入会话 · ' + flowSelectedSeqs.length + ' 项'),
-          React.createElement('button', { type: 'button', className: 'tb-flow-icon-btn', title: '关闭', onClick: () => setFlowBringPopup(false) }, '×'),
+          React.createElement('span', null, i18nText('ui.bringIntoSession2') + flowSelectedSeqs.length + i18nText('ui.itemS')),
+          React.createElement('button', { type: 'button', className: 'tb-flow-icon-btn', title: i18nText('ui.close'), onClick: () => setFlowBringPopup(false) }, '×'),
         ),
-        React.createElement('div', { className: 'tb-flow-session-tree', role: 'tree', 'aria-label': '按工作区分组的会话' },
+        React.createElement('div', { className: 'tb-flow-session-tree', role: 'tree', 'aria-label': i18nText('ui.sessionsGroupedByWorkspace') },
           flowSessionGroups.map((group) => React.createElement('div', { className: 'tb-flow-tree-group', key: group.cwd, role: 'group' },
             React.createElement('button', {
               type: 'button', className: 'tb-flow-tree-workspace' + (flowTreeOpen[group.cwd] ? ' open' : ''), title: group.cwd,
@@ -5668,17 +5722,17 @@ return {
         ),
         flowUiNotice ? React.createElement('div', { className: 'tb-flow-toolbar-note', title: flowUiNotice }, flowUiNotice) : null,
         React.createElement('div', { className: 'tb-flow-popup-actions' },
-          React.createElement('button', { type: 'button', className: 'tb-flow-select-btn', disabled: flowUiBusy, onClick: () => setFlowBringPopup(false) }, '取消'),
-          React.createElement('button', { type: 'button', className: 'tb-flow-select-btn', disabled: flowUiBusy || !flowTargetSession, title: '追加到目标会话草稿，不自动发送', onClick: sendSelectedFlow }, '带入草稿'),
+          React.createElement('button', { type: 'button', className: 'tb-flow-select-btn', disabled: flowUiBusy, onClick: () => setFlowBringPopup(false) }, i18nText('ui.cancel')),
+          React.createElement('button', { type: 'button', className: 'tb-flow-select-btn', disabled: flowUiBusy || !flowTargetSession, title: i18nText('ui.appendToTheTargetSessionDraftWithoutSending'), onClick: sendSelectedFlow }, i18nText('ui.bringIntoDraft')),
         ),
       )
 
       const flowAddDialog = active !== 'flow' || managing || !flowAddPopup ? null : React.createElement('div', { className: 'tb-flow-bring-popup tb-flow-add-popup', style: flowAddAnchor || undefined },
         React.createElement('div', { className: 'tb-flow-popup-head' },
-          React.createElement('span', null, '添加到当前并发 · ' + flowAddMemberIds.length + ' 个会话'),
-          React.createElement('button', { type: 'button', className: 'tb-flow-icon-btn', title: '关闭', onClick: () => setFlowAddPopup(false) }, '×'),
+          React.createElement('span', null, i18nText('ui.addToCurrentConcurrentRun') + flowAddMemberIds.length + i18nText('ui.sessionS')),
+          React.createElement('button', { type: 'button', className: 'tb-flow-icon-btn', title: i18nText('ui.close'), onClick: () => setFlowAddPopup(false) }, '×'),
         ),
-        React.createElement('div', { className: 'tb-flow-session-tree', role: 'tree', 'aria-label': '按工作区分组选择要加入并发的会话' },
+        React.createElement('div', { className: 'tb-flow-session-tree', role: 'tree', 'aria-label': i18nText('ui.pickSessionsToJoinTheConcurrentRunGroupedByWorkspace') },
           flowAddGroups.map((group) => {
             const sameWorkspace = !flowAddWorkspaceCwd || group.cwd === flowAddWorkspaceCwd
             return React.createElement('div', { className: 'tb-flow-tree-group', key: group.cwd, role: 'group' },
@@ -5701,7 +5755,7 @@ return {
                   type: 'button', role: 'treeitem', key: id, disabled: !sameWorkspace, draggable: sameWorkspace,
                   className: 'tb-flow-tree-session' + (flowAddTargetSession === id ? ' on' : ''),
                   'aria-selected': flowAddTargetSession === id,
-                  title: sameWorkspace ? label + '\n' + id : label + '\n不在当前并发的工作区',
+                  title: sameWorkspace ? label + '\n' + id : label + '\n' + i18nText('ui.notInTheConcurrentRunSWorkspace'),
                   onClick: () => { if (sameWorkspace) setFlowAddTargetSession(id) },
                   onDragStart: sameWorkspace ? (e) => { e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', id) } : undefined,
                 }, React.createElement('span', null, label), React.createElement('span', { className: 'tb-flow-tree-id' }, String(id).replace(/^session-/, '').slice(0, 8)))
@@ -5711,28 +5765,28 @@ return {
         ),
         flowUiNotice ? React.createElement('div', { className: 'tb-flow-toolbar-note', title: flowUiNotice }, flowUiNotice) : null,
         React.createElement('div', { className: 'tb-flow-popup-actions' },
-          React.createElement('button', { type: 'button', className: 'tb-flow-select-btn', disabled: flowUiBusy, onClick: () => setFlowAddPopup(false) }, '取消'),
-          React.createElement('button', { type: 'button', className: 'tb-flow-select-btn', disabled: flowUiBusy, onClick: () => Promise.resolve(executeZoomAddNewSession()).then(() => setFlowAddPopup(false)) }, '新建并加入'),
-          React.createElement('button', { type: 'button', className: 'tb-flow-select-btn', disabled: flowUiBusy || !flowAddTargetSession, onClick: addSelectedFlowSession }, '加入分支'),
+          React.createElement('button', { type: 'button', className: 'tb-flow-select-btn', disabled: flowUiBusy, onClick: () => setFlowAddPopup(false) }, i18nText('ui.cancel')),
+          React.createElement('button', { type: 'button', className: 'tb-flow-select-btn', disabled: flowUiBusy, onClick: () => Promise.resolve(executeZoomAddNewSession()).then(() => setFlowAddPopup(false)) }, i18nText('ui.createJoin')),
+          React.createElement('button', { type: 'button', className: 'tb-flow-select-btn', disabled: flowUiBusy || !flowAddTargetSession, onClick: addSelectedFlowSession }, i18nText('ui.joinRun')),
         ),
       )
 
       // 大流镜操作条：点选模式/带入暂存激活时浮出——显示带入源、已选目标数，
       // 「带入草稿」追加到目标输入区（沿用带入会话机制，不自动发送），「直接发送」走 ISession.prompt 排队开工
       const zoomActionBar = active !== 'flow' || managing || !(zoomRelay || zoomPick.length) ? null : React.createElement('div', { className: 'tb-flow-selection-bar' },
-        zoomRelay ? React.createElement('span', { className: 'tb-flow-zoom-relay-src', title: '带入来源会话：' + zoomRelay.source }, '⇪ ' + String(zoomRelay.source).replace(/^session-/, '').slice(0, 8)) : null,
-        React.createElement('span', { className: 'tb-flow-selection-count', title: '已选 ' + zoomPick.length + ' 个目标会话' }, zoomPick.length),
-        React.createElement('button', { type: 'button', className: 'tb-flow-select-btn', disabled: flowUiBusy, title: '把内容追加到目标会话输入区草稿（不自动发送）', onClick: () => executeZoomCast(false) }, '带入草稿'),
-        React.createElement('button', { type: 'button', className: 'tb-flow-select-btn', disabled: flowUiBusy, title: '直接向目标会话发送（运行中排队、空闲立即开工）', onClick: () => executeZoomCast(true) }, '直接发送'),
-        React.createElement('button', { type: 'button', className: 'tb-flow-select-btn', disabled: flowUiBusy, onClick: () => { setZoomPick([]); setZoomRelay(null); setFlowUiNotice('') } }, '清除'),
+        zoomRelay ? React.createElement('span', { className: 'tb-flow-zoom-relay-src', title: i18nText('ui.relaySourceSession') + zoomRelay.source }, '⇪ ' + String(zoomRelay.source).replace(/^session-/, '').slice(0, 8)) : null,
+        React.createElement('span', { className: 'tb-flow-selection-count', title: i18nText('ui.selected') + zoomPick.length + i18nText('ui.targetSessionS') }, zoomPick.length),
+        React.createElement('button', { type: 'button', className: 'tb-flow-select-btn', disabled: flowUiBusy, title: i18nText('ui.appendContentToTheTargetSessionsInputDraftsNoAuto'), onClick: () => executeZoomCast(false) }, i18nText('ui.bringIntoDraft')),
+        React.createElement('button', { type: 'button', className: 'tb-flow-select-btn', disabled: flowUiBusy, title: i18nText('ui.sendDirectlyToTheTargetSessionsQueuedWhileRunningStarts'), onClick: () => executeZoomCast(true) }, i18nText('ui.sendNow')),
+        React.createElement('button', { type: 'button', className: 'tb-flow-select-btn', disabled: flowUiBusy, onClick: () => { setZoomPick([]); setZoomRelay(null); setFlowUiNotice('') } }, i18nText('ui.clear')),
         flowUiBusy ? React.createElement('span', { className: 'tb-tab-spin' }) : null,
         flowUiNotice ? React.createElement('span', { className: 'tb-flow-toolbar-note', title: flowUiNotice }, flowUiNotice) : null,
       )
       const fh = React.createElement
-      const workbenchTitle = flowWorkbench && ({ bookmarks: '节点标记', compare: '分支结论预览', relay: '带入会话', export: '本地导出预览' }[flowWorkbench.mode])
+      const workbenchTitle = flowWorkbench && ({ bookmarks: i18nText('ui.nodeBookmarks'), compare: i18nText('ui.branchConclusionPreview'), relay: i18nText('ui.bringIntoSession'), export: i18nText('ui.localExportPreview') }[flowWorkbench.mode])
       const workbenchDialog = !flowWorkbench ? null : fh('div', { className: 'fg-workbench-overlay' },
         fh('section', { className: 'fg-workbench', 'data-flow-workbench': '1', role: 'dialog', 'aria-modal': 'true', 'aria-label': workbenchTitle },
-          fh('header', { className: 'fg-workbench-head' }, fh('strong', null, workbenchTitle), fh('button', { type: 'button', className: 'tb-btn', onClick: () => setFlowWorkbench(null) }, '关闭')),
+          fh('header', { className: 'fg-workbench-head' }, fh('strong', null, workbenchTitle), fh('button', { type: 'button', className: 'tb-btn', onClick: () => setFlowWorkbench(null) }, i18nText('ui.close'))),
           fh('div', { className: 'fg-workbench-body' },
             flowWorkbench.mode === 'bookmarks' ? fh(React.Fragment, null,
               flowWorkbench.editing ? fh('form', { onSubmit: (event) => {
@@ -5741,66 +5795,66 @@ return {
                 try {
                   saveFlowBookmarks([...flowBookmarks.filter((saved) => !(saved.sessionId === item.sessionId && saved.seq === item.seq && saved.kind === item.kind)), item])
                   setFlowWorkbench({ mode: 'bookmarks' })
-                } catch (error) { setFlowUiNotice('标记保存失败：' + String(error.message || error)) }
+                } catch (error) { setFlowUiNotice(i18nText('ui.failedToSaveBookmark') + String(error.message || error)) }
               } },
-                fh('p', null, 'Session ' + flowWorkbench.editing.sessionId + ' · 节点 ' + flowWorkbench.editing.seq),
-                fh('label', null, '备注（可选）', fh('input', { className: 'tb-input fg-workbench-note', maxLength: 200, value: flowWorkbench.editing.note || '', onChange: (event) => setFlowWorkbench({ ...flowWorkbench, editing: { ...flowWorkbench.editing, note: event.currentTarget.value } }) })),
-                fh('button', { type: 'submit', className: 'tb-btn' }, '保存标记'),
+                fh('p', null, 'Session ' + flowWorkbench.editing.sessionId + i18nText('ui.node2') + flowWorkbench.editing.seq),
+                fh('label', null, i18nText('ui.noteOptional'), fh('input', { className: 'tb-input fg-workbench-note', maxLength: 200, value: flowWorkbench.editing.note || '', onChange: (event) => setFlowWorkbench({ ...flowWorkbench, editing: { ...flowWorkbench.editing, note: event.currentTarget.value } }) })),
+                fh('button', { type: 'submit', className: 'tb-btn' }, i18nText('ui.saveBookmark')),
               ) : null,
-              !flowBookmarks.length ? fh('p', null, '还没有标记。打开节点详情后可标记重要内容。') : flowBookmarks.map((item) => fh('article', { className: 'fg-bookmark-item', key: item.sessionId + '|' + item.kind + '|' + item.seq },
-                fh('strong', null, item.note || '节点 ' + item.seq), fh('small', null, item.sessionId + ' · ' + item.kind),
+              !flowBookmarks.length ? fh('p', null, i18nText('ui.noBookmarksYetOpenANodeSDetailsToBookmark')) : flowBookmarks.map((item) => fh('article', { className: 'fg-bookmark-item', key: item.sessionId + '|' + item.kind + '|' + item.seq },
+                fh('strong', null, item.note || i18nText('ui.node') + item.seq), fh('small', null, item.sessionId + ' · ' + item.kind),
                 fh('div', { className: 'fg-workbench-actions' },
                   fh('button', { type: 'button', className: 'tb-btn', onClick: () => {
                     setFlowWorkbench(null)
                     loadPanel('flow', 'fbookmark-jump', { dataset: { sid: item.sessionId, seq: String(item.seq), kind: item.kind } })
-                  } }, '定位'),
-                  fh('button', { type: 'button', className: 'tb-btn', onClick: () => setFlowWorkbench({ mode: 'bookmarks', editing: item }) }, '编辑备注'),
+                  } }, i18nText('ui.jumpTo')),
+                  fh('button', { type: 'button', className: 'tb-btn', onClick: () => setFlowWorkbench({ mode: 'bookmarks', editing: item }) }, i18nText('ui.editNote')),
                   fh('button', { type: 'button', className: 'tb-btn', onClick: () => {
-                    try { saveFlowBookmarks(flowBookmarks.filter((saved) => saved !== item)) } catch (error) { setFlowUiNotice('删除标记失败：' + String(error.message || error)) }
-                  } }, '删除标记'),
+                    try { saveFlowBookmarks(flowBookmarks.filter((saved) => saved !== item)) } catch (error) { setFlowUiNotice(i18nText('ui.failedToDeleteBookmark') + String(error.message || error)) }
+                  } }, i18nText('ui.deleteBookmark')),
                 ),
               )),
             ) : null,
             (flowWorkbench.mode === 'compare' || flowWorkbench.mode === 'relay') ? fh(React.Fragment, null,
-              fh('p', null, '以下为已完成结论的确定性摘录。保留各分支来源；内容将在你确认后追加到所选会话草稿。'),
+              fh('p', null, i18nText('ui.belowIsADeterministicExcerptOfTheCompletedConclusionsBranch')),
               fh('pre', { className: 'fg-workbench-preview', tabIndex: 0 }, flowWorkbench.text),
-              fh('label', null, '目标会话', fh('select', { className: 'tb-select', value: flowWorkbench.target, onChange: (event) => setFlowWorkbench({ ...flowWorkbench, target: event.currentTarget.value }) },
-                fh('option', { value: '' }, '选择会话'), flowSessionIds.map((sid) => fh('option', { key: sid, value: sid }, (flowSessionRow(sid) || {}).title || sid)))),
+              fh('label', null, i18nText('ui.targetSession'), fh('select', { className: 'tb-select', value: flowWorkbench.target, onChange: (event) => setFlowWorkbench({ ...flowWorkbench, target: event.currentTarget.value }) },
+                fh('option', { value: '' }, i18nText('ui.chooseASession')), flowSessionIds.map((sid) => fh('option', { key: sid, value: sid }, (flowSessionRow(sid) || {}).title || sid)))),
               fh('button', { type: 'button', className: 'tb-btn', disabled: flowUiBusy || !flowWorkbench.target, onClick: async () => {
                 setFlowUiBusy(true)
-                try { await putFlowContextIntoDraft(flowWorkbench.target, flowWorkbench.text, true); setFlowUiNotice('已追加带来源的结论到目标草稿。'); setFlowWorkbench(null) }
-                catch (error) { setFlowUiNotice('带入失败：' + String(error.message || error)) }
+                try { await putFlowContextIntoDraft(flowWorkbench.target, flowWorkbench.text, true); setFlowUiNotice(i18nText('ui.appendedTheSourcedConclusionsToTheTargetDraft')); setFlowWorkbench(null) }
+                catch (error) { setFlowUiNotice(i18nText('ui.failedToAppend') + String(error.message || error)) }
                 finally { setFlowUiBusy(false) }
-              } }, '确认带入草稿'),
+              } }, i18nText('ui.confirmAppendToDraft')),
             ) : null,
             flowWorkbench.mode === 'export' ? fh(React.Fragment, null,
-              fh('p', null, '导出范围：当前视口内 ' + flowWorkbench.cards.length + ' 个可见节点。默认只包含节点类型、状态、位置和计数。'),
-              fh('label', null, '格式', fh('select', { className: 'tb-select', value: flowWorkbench.format, onChange: (event) => setFlowWorkbench({ ...flowWorkbench, format: event.currentTarget.value }) }, fh('option', { value: 'json' }, '诊断摘要 JSON'), fh('option', { value: 'svg' }, '节点快照 SVG'))),
-              fh('label', null, fh('input', { type: 'checkbox', checked: flowWorkbench.includeText, onChange: (event) => setFlowWorkbench({ ...flowWorkbench, includeText: event.currentTarget.checked }) }), '包含当前可见节点摘要（请检查预览）'),
+              fh('p', null, i18nText('ui.exportScope') + flowWorkbench.cards.length + i18nText('ui.visibleNodesInTheCurrentViewportByDefaultOnlyNode')),
+              fh('label', null, i18nText('ui.format'), fh('select', { className: 'tb-select', value: flowWorkbench.format, onChange: (event) => setFlowWorkbench({ ...flowWorkbench, format: event.currentTarget.value }) }, fh('option', { value: 'json' }, i18nText('ui.diagnosticJson')), fh('option', { value: 'svg' }, i18nText('ui.nodeSnapshotSvg')))),
+              fh('label', null, fh('input', { type: 'checkbox', checked: flowWorkbench.includeText, onChange: (event) => setFlowWorkbench({ ...flowWorkbench, includeText: event.currentTarget.checked }) }), i18nText('ui.includeSummariesOfCurrentlyVisibleNodesCheckThePreview')),
               fh('pre', { className: 'fg-workbench-preview', tabIndex: 0 }, flowExportText(flowWorkbench)),
-              fh('button', { type: 'button', className: 'tb-btn', onClick: downloadFlowExport }, '保存到本地'),
+              fh('button', { type: 'button', className: 'tb-btn', onClick: downloadFlowExport }, i18nText('ui.saveLocally')),
             ) : null,
           ),
         ),
       )
       const launchRecovery = active !== 'flow' || !flowLaunchBatch || (!flowLaunchBatch.registrationPending && flowLaunchBatch.items.every((item) => item.status === 'success')) ? null
-        : React.createElement('section', { className: 'fg-launch-recovery', 'aria-label': '分支发送结果' },
-          React.createElement('strong', null, '分支发送结果'),
-          flowLaunchBatch.registrationPending ? React.createElement('p', null, '部分会话尚未登记到并发记录。返回来源会话后，核对结果可补登记。',
-            flowLaunchBatch.originScope ? React.createElement('button', { type: 'button', className: 'tb-btn', onClick: () => navigateHarnessSession({ sessionId: flowLaunchBatch.originScope }) }, '返回来源会话') : null,
+        : React.createElement('section', { className: 'fg-launch-recovery', 'aria-label': i18nText('ui.branchSendResults') },
+          React.createElement('strong', null, i18nText('ui.branchSendResults')),
+          flowLaunchBatch.registrationPending ? React.createElement('p', null, i18nText('ui.someSessionsAreNotRegisteredInTheConcurrentRecordYet'),
+            flowLaunchBatch.originScope ? React.createElement('button', { type: 'button', className: 'tb-btn', onClick: () => navigateHarnessSession({ sessionId: flowLaunchBatch.originScope }) }, i18nText('ui.backToSourceSession')) : null,
           ) : null,
           flowLaunchBatch.items.map((item) => React.createElement('div', { key: item.index, className: 'fg-launch-result' },
-            React.createElement('span', null, '分支 ' + (item.index + 1) + ' · ' + ({ create: '创建', configure: '配置', send: '发送' }[item.stage] || '') + ' · ' + ({ ready: '等待', pending: '进行中', success: '已完成', failed: '失败', unknown: '结果未知' }[item.status] || '状态未知')),
+            React.createElement('span', null, i18nText('ui.branch') + (item.index + 1) + ' · ' + ({ create: i18nText('ui.create'), configure: i18nText('ui.configure'), send: i18nText('ui.send') }[item.stage] || '') + ' · ' + ({ ready: i18nText('ui.waiting'), pending: i18nText('ui.inProgress'), success: i18nText('ui.done'), failed: i18nText('ui.failed3'), unknown: i18nText('ui.unknown') }[item.status] || i18nText('ui.unknownState'))),
             item.error ? React.createElement('small', null, item.error) : null,
-            item.sid ? React.createElement('button', { type: 'button', className: 'tb-btn', onClick: () => navigateHarnessSession({ sessionId: item.sid }) }, '查看会话') : null,
+            item.sid ? React.createElement('button', { type: 'button', className: 'tb-btn', onClick: () => navigateHarnessSession({ sessionId: item.sid }) }, i18nText('ui.viewSession')) : null,
           )),
           React.createElement('div', { className: 'fg-settings-actions' },
-            React.createElement('button', { type: 'button', className: 'tb-btn', disabled: flowUiBusy || !flowLaunchBatch.items.some((item) => item.status === 'failed'), onClick: retryFlowLaunch }, '仅重试明确失败项'),
-            React.createElement('button', { type: 'button', className: 'tb-btn', disabled: flowUiBusy, onClick: reconcileFlowLaunch }, '核对未知结果'),
-            React.createElement('button', { type: 'button', className: 'tb-btn', disabled: flowUiBusy, title: '停止本次恢复，已创建的会话与消息保留；未知结果仍需在会话中核对。', onClick: () => {
+            React.createElement('button', { type: 'button', className: 'tb-btn', disabled: flowUiBusy || !flowLaunchBatch.items.some((item) => item.status === 'failed'), onClick: retryFlowLaunch }, i18nText('ui.retryFailedItemsOnly')),
+            React.createElement('button', { type: 'button', className: 'tb-btn', disabled: flowUiBusy, onClick: reconcileFlowLaunch }, i18nText('ui.verifyUnknownResults')),
+            React.createElement('button', { type: 'button', className: 'tb-btn', disabled: flowUiBusy, title: i18nText('ui.stopThisRecoveryCreatedSessionsAndMessagesAreKeptUnknown'), onClick: () => {
               try { localStorage.removeItem(RT.storageKey('flow.launch.' + encodeURIComponent(currentCwd || ''))) } catch (e) {}
               setFlowLaunchBatch(null)
-            } }, '结束恢复'),
+            } }, i18nText('ui.finishRecovery')),
           ),
         )
 
@@ -5808,8 +5862,8 @@ return {
       const themeButton = !themeSvc ? null : React.createElement('button', {
         type: 'button',
         className: 'jr-overlay-close',
-        title: themeScheme === 'dark' ? '切换到亮色主题' : '切换到暗色主题',
-        'aria-label': '切换明暗主题',
+        title: themeScheme === 'dark' ? i18nText('ui.switchToLightTheme') : i18nText('ui.switchToDarkTheme'),
+        'aria-label': i18nText('ui.toggleLightDarkTheme'),
         onPointerDown: (ev) => ev.stopPropagation(),
         onClick: (ev) => { ev.stopPropagation(); toggleTheme() },
       },
@@ -5827,8 +5881,8 @@ return {
       const pipButton = !pipSupported ? null : React.createElement('button', {
         type: 'button',
         className: 'jr-overlay-close',
-        title: '画中画：把工具箱放到独立小窗（脱离主窗口，可拖到任意位置）',
-        'aria-label': '画中画',
+        title: i18nText('ui.pictureInPicturePutTheToolboxInASeparateSmall'),
+        'aria-label': i18nText('ui.pictureInPicture'),
         onPointerDown: (ev) => ev.stopPropagation(),
         onClick: (ev) => { ev.stopPropagation(); openPip() },
       },
@@ -5841,8 +5895,8 @@ return {
       const gearButton = RT.capabilities.managePlugins === false ? null : React.createElement('button', {
         type: 'button',
         className: 'jr-overlay-close',
-        title: managing ? '返回工具面板' : '管理插件（停止/启动）',
-        'aria-label': '管理插件',
+        title: managing ? i18nText('ui.backToToolPanel') : i18nText('ui.managePluginsStopStart'),
+        'aria-label': i18nText('ui.managePlugins'),
         onPointerDown: (ev) => ev.stopPropagation(),
         onClick: (ev) => { ev.stopPropagation(); const next = !managing; setManaging(next); if (next) { refreshPlugins(); loadRebuildHistory(); loadAiUsage() } },
       },
@@ -5857,7 +5911,7 @@ return {
       const dockButton = RT.bundleId === 'flow' ? null : React.createElement('button', {
         type: 'button',
         className: 'jr-overlay-close',
-        title: dockMode === 'right' ? '切换到三栏停靠（挤压聊天区，左中右并列）' : dockMode === 'full' ? '切换为浮动' : '停靠到右侧',
+        title: dockMode === 'right' ? i18nText('ui.switchToThreeColumnDockSqueezesTheChatAreaLeft') : dockMode === 'full' ? i18nText('ui.switchToFloating') : i18nText('ui.dockToTheRight'),
         onPointerDown: (ev) => ev.stopPropagation(),
         onClick: (ev) => {
           ev.stopPropagation()
@@ -5884,8 +5938,8 @@ return {
       const closeButton = React.createElement('button', {
         type: 'button',
         className: 'jr-overlay-close',
-        title: '关闭',
-        'aria-label': '关闭',
+        title: i18nText('ui.close'),
+        'aria-label': i18nText('ui.close'),
         onPointerDown: (ev) => ev.stopPropagation(),
         onClick: (ev) => { ev.stopPropagation(); if (pipOn) setMainHidden(true); else store.close() },
       },
@@ -5899,7 +5953,7 @@ return {
         handles.push(React.createElement('div', {
           key: 'resize-left',
           className: 'jr-resize-left',
-          title: '拖拽调整宽度',
+          title: i18nText('ui.dragToResizeWidth'),
           onPointerDown: (e) => onResizeStart(e, 'left'),
           onPointerMove: onResizeMove,
           onPointerUp: onResizeEnd,
@@ -5909,7 +5963,7 @@ return {
         handles.push(React.createElement('div', {
           key: 'resize-right',
           className: 'jr-resize-right',
-          title: '拖拽调整宽度',
+          title: i18nText('ui.dragToResizeWidth'),
           onPointerDown: (e) => onResizeStart(e, 'right'),
           onPointerMove: onResizeMove,
           onPointerUp: onResizeEnd,
@@ -5918,7 +5972,7 @@ return {
         handles.push(React.createElement('div', {
           key: 'resize-bottom',
           className: 'jr-resize-bottom',
-          title: '拖拽调整高度',
+          title: i18nText('ui.dragToResizeHeight'),
           onPointerDown: (e) => onResizeStart(e, 'bottom'),
           onPointerMove: onResizeMove,
           onPointerUp: onResizeEnd,
@@ -5927,7 +5981,7 @@ return {
         handles.push(React.createElement('div', {
           key: 'resize-corner',
           className: 'jr-resize-corner',
-          title: '拖拽调整大小',
+          title: i18nText('ui.dragToResize'),
           onPointerDown: (e) => onResizeStart(e, 'corner'),
           onPointerMove: onResizeMove,
           onPointerUp: onResizeEnd,
@@ -5989,13 +6043,14 @@ return {
       const shownTools = searching
         ? tools.filter((t) => (String(t.label) + ' ' + String(t.id)).toLowerCase().indexOf(tabFilterLc) >= 0)
         : tools.filter((t) => catOf(t.id) === effCat)
+      const toolLabel = (t) => TB_UI_LANG === 'en' ? (TB_DISPLAY_NAME_EN[t.label] || t.label) : t.label
       const toolButton = (t) => React.createElement('button', {
         key: t.id,
         type: 'button',
         className: 'tb-tab' + (t.id === active ? ' tb-tab-active' : ''),
-        title: t.label + '（' + (TOOL_CATS.find((c) => c.id === catOf(t.id)) || {}).label + '）',
+        title: toolLabel(t) + i18nText('format.openParenthesis') + (TOOL_CATS.find((c) => c.id === catOf(t.id)) || {}).label + i18nText('format.closeParenthesis'),
         onClick: () => { setActive(t.id); lastNav = { cat: catOf(t.id), active: t.id } },
-      }, t.label,
+      }, toolLabel(t),
         tabBadges[t.id] ? React.createElement('span', { className: 'tb-tab-badge' }, tabBadges[t.id]) : null,
         t.id === busyTool ? React.createElement('span', { className: 'tb-tab-spin' }) : null)
 
@@ -6012,42 +6067,42 @@ return {
                   type: 'button',
                   className: 'tb-btn tb-btn-primary',
                   disabled: rebuilding,
-                  title: canRebuildFromDisk ? undefined : '编译合集：从固化的功能清单恢复 define/run（不读磁盘）',
+                  title: canRebuildFromDisk ? undefined : i18nText('ui.buildBundleRestoreDefineRunFromTheFrozenManifestDoes'),
                   onClick: runRebuild,
-                }, rebuilding ? '重建中…' : (canRebuildFromDisk ? '从 plugins.json 重建/补齐' : '恢复编译清单')),
+                }, rebuilding ? i18nText('ui.rebuilding') : (canRebuildFromDisk ? i18nText('ui.rebuildFromPluginsJson') : i18nText('ui.restoreCompiledManifest'))),
                 React.createElement('button', {
                   type: 'button',
                   className: 'tb-btn',
                   onClick: () => toggleAll(true),
-                }, '全部启动'),
+                }, i18nText('ui.startAll')),
                 React.createElement('button', {
                   type: 'button',
                   className: 'tb-btn',
-                  title: '重跑全部运行中的 Host-only 插件（改完多个工具代码一键生效；停着的不动）',
+                  title: i18nText('ui.restartAllRunningHostOnlyPluginsAppliesEditedToolCode'),
                   onClick: restartAll,
-                }, '全部重跑'),
+                }, i18nText('ui.restartAll')),
                 React.createElement('button', {
                   type: 'button',
                   className: 'tb-btn tb-btn-ghost',
-                  title: '隐藏全部无界面（Host-only）工具，只显示含界面的插件；再次点击恢复',
+                  title: i18nText('ui.hideAllHeadlessHostOnlyToolsAndShowOnlyPlugins'),
                   onClick: () => toggleAll(false),
-                }, '全部停止'),
+                }, i18nText('ui.stopAll')),
                 panelHideSupported ? React.createElement('button', {
                   type: 'button',
                   className: 'tb-chip' + (hideHostOnly ? ' tb-chip-on' : ''),
-                  title: '隐藏左下角 Cordis 面板里的无界面（Host-only）插件（管理页清单不受影响）；亮起为隐藏中，再次点击恢复' + (hideHostOnly ? '；当前隐藏 ' + panelHide.headless.size + ' 个' : ''),
+                  title: i18nText('ui.hideHeadlessHostOnlyPluginsInTheBottomLeftCordis') + (hideHostOnly ? i18nText('ui.currentlyHiding') + panelHide.headless.size : ''),
                   onClick: () => { const nv = !hideHostOnly; setHideHostOnly(nv); setPanelHideOn(nv) },
-                }, '隐藏CordisPlugin') : null,
+                }, i18nText('ui.hideCordisplugin')) : null,
                 React.createElement('input', {
                   className: 'tb-input',
                   style: { flex: '1', minWidth: '120px' },
-                  placeholder: '按名称 / ID 过滤插件',
+                  placeholder: i18nText('ui.filterPluginsByNameId'),
                   value: pluginFilter,
                   onChange: (e) => setPluginFilter(e.target.value),
                 }),
               ),
               React.createElement('div', { className: 'tb-note', style: { marginTop: '2px' } },
-                React.createElement('div', { style: { fontWeight: 600, marginBottom: '6px' } }, '外观（主题 / 主色 / 字号，即时生效并记住）'),
+                React.createElement('div', { style: { fontWeight: 600, marginBottom: '6px' } }, i18nText('ui.appearanceThemeAccentFontSizeAppliedInstantlyAndRemembered')),
                 React.createElement(AppearancePanel, null)),
               rebuildLines
                 ? React.createElement('div', { className: 'tb-note' }, rebuildLines.map((l, i) => React.createElement('div', { key: i }, l)))
@@ -6056,11 +6111,11 @@ return {
                 ? (() => {
                     const max = Math.max.apply(null, rebuildHistory.map((h) => h.ms || 0).concat([1]))
                     return React.createElement('div', { className: 'tb-note' },
-                      '重建耗时（最近 ' + rebuildHistory.length + ' 次，悬停看详情；红 = 有失败）',
+                      i18nText('ui.rebuildDurationsLast') + rebuildHistory.length + i18nText('ui.runsHoverForDetailsRedFailures'),
                       React.createElement('div', { style: { display: 'flex', alignItems: 'flex-end', gap: '3px', height: '36px', marginTop: '6px' } },
                         rebuildHistory.map((h, i) => React.createElement('div', {
                           key: i,
-                          title: (h.at || '') + ' · ' + (h.ms == null ? '—' : h.ms + 'ms') + ' · 定义 ' + h.defined + ' / 启动 ' + h.started + ' / 关闭 ' + h.suppressed + ' / 失败 ' + h.failed,
+                          title: (h.at || '') + ' · ' + (h.ms == null ? '—' : h.ms + 'ms') + i18nText('ui.defined') + h.defined + i18nText('ui.started') + h.started + i18nText('ui.keptOff') + h.suppressed + i18nText('ui.failed2') + h.failed,
                           style: {
                             width: '10px',
                             height: Math.max(2, Math.round(((h.ms || 0) / max) * 32)) + 'px',
@@ -6073,17 +6128,17 @@ return {
                 : null,
               aiUsage && canAiUsage && aiUsage.totals && aiUsage.totals.calls
                 ? React.createElement('div', { className: 'tb-note' },
-                    'AI 用量（台账最近 100 条）：共 ' + aiUsage.totals.calls + ' 次 · 输出 ' + aiUsage.totals.out + ' tok' + (aiUsage.totals.errors ? ' · 失败 ' + aiUsage.totals.errors + ' 次' : '') + (aiUsage.totals.todayCalls ? '；今日 ' + aiUsage.totals.todayCalls + ' 次 / ' + aiUsage.totals.todayOut + ' tok' : ''),
+                    i18nText('ui.aiUsageLast100LedgerEntries') + aiUsage.totals.calls + i18nText('ui.callS') + aiUsage.totals.out + ' tok' + (aiUsage.totals.errors ? i18nText('format.failurePrefix') + aiUsage.totals.errors + i18nText('ui.failed') : '') + (aiUsage.totals.todayCalls ? i18nText('ui.today') + aiUsage.totals.todayCalls + i18nText('ui.callS2') + aiUsage.totals.todayOut + ' tok' : ''),
                     React.createElement('div', { className: 'tb-pills', style: { marginTop: '4px' } },
                       aiUsage.tools.map((t) => React.createElement('span', {
                         key: t.tool,
                         className: 'tb-pill tb-pill-plain',
-                        title: t.tool + '：成功 ' + t.calls + ' 次 · 输出 ' + t.out + ' tok' + (t.errors ? ' · 失败 ' + t.errors + ' 次' : ''),
+                        title: t.tool + i18nText('format.successPrefix') + t.calls + i18nText('ui.callS') + t.out + ' tok' + (t.errors ? i18nText('format.failurePrefix') + t.errors + i18nText('ui.failed') : ''),
                       }, t.tool + ' ' + t.calls + '/' + (t.out >= 10000 ? (t.out / 1000).toFixed(1) + 'k' : t.out) + ' tok')),
                       React.createElement('button', {
                         type: 'button',
                         className: 'tb-btn tb-btn-sm tb-btn-ghost',
-                        title: '复制台账汇总 CSV（tool,calls,output_tokens,errors）',
+                        title: i18nText('ui.copyLedgerSummaryCsvToolCallsOutputTokensErrors'),
                         onClick: async () => {
                           if (!aiUsage || !Array.isArray(aiUsage.tools)) return
                           const csv = ['tool,calls,output_tokens,errors']
@@ -6092,22 +6147,22 @@ return {
                           try {
                             if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
                               await navigator.clipboard.writeText(csv)
-                              setCopied('台账 CSV 已复制（' + aiUsage.tools.length + ' 个工具）')
-                            } else setCopied('当前环境无剪贴板 API')
-                          } catch (e) { setCopied('复制失败: ' + String((e && e.message) || e)) }
+                              setCopied(i18nText('ui.ledgerCsvCopied') + aiUsage.tools.length + i18nText('ui.tools'))
+                            } else setCopied(i18nText('ui.noClipboardApiInThisEnvironment'))
+                          } catch (e) { setCopied(i18nText('ui.copyFailed') + String((e && e.message) || e)) }
                         },
-                      }, '复制 CSV')))
+                      }, i18nText('ui.copyCsv'))))
                 : null,
               React.createElement('div', { className: 'tb-note' }, canRebuildFromDisk
-                ? '开关 = 真停 / 真启插件（等同 Cordis 面板的停止/运行，两处状态同步），同时写入启停记忆 .dsh-dynamic-toolbox/toolbox-plugins.json；「重启后」pill = 下次重建的默认启停，点击切换、只改记忆不动当前状态。停止后 Tab 级联消失，启动后约 0.5s 自动挂回。含 Client 半的插件（框架）请到 Cordis 面板操作。'
-                : '开关 = 真停 / 真启插件（等同 Cordis 面板的停止/运行，两处状态同步），同时写入本合集的启停记忆；「重启后」pill = 下次启动的默认启停，点击切换、只改记忆不动当前状态。停止后 Tab 级联消失，启动后约 0.5s 自动挂回。含 Client 半的插件请到 Cordis 面板操作。'),
+                ? i18nText('ui.theSwitchTrulyStopsStartsThePluginSameAsThe2')
+                : i18nText('ui.theSwitchTrulyStopsStartsThePluginSameAsThe')),
             ),
             React.createElement('div', { className: 'tb-pane-body tb-pane-col' },
               (() => {
                 // 管理页永远全量清单；「隐藏无界面」开关只作用于左下角 Cordis 面板
                 const visiblePlugins = plugins
                 if (visiblePlugins.length === 0) {
-                  return React.createElement('div', { className: 'tb-notice' }, '暂无动态插件')
+                  return React.createElement('div', { className: 'tb-notice' }, i18nText('ui.noDynamicPlugins'))
                 }
                 // 单个插件节点（行 key 用 pluginId，跨分类移动时稳定；条目 id 追加在副行便于辨认归属键）
                 const manageRow = (p) =>
@@ -6122,35 +6177,35 @@ return {
                         },
                         onDragEnd: () => setDragId(null),
                       },
-                        p.entryId ? React.createElement('span', { className: 'tb-drag', title: '拖拽到分类标题上调整归属' }, '⋮⋮') : null,
+                        p.entryId ? React.createElement('span', { className: 'tb-drag', title: i18nText('ui.dragOntoACategoryHeadingToRecategorize') }, '⋮⋮') : null,
                         React.createElement('div', { className: 'tb-manage-main' },
                           React.createElement('span', { className: 'tb-manage-label' }, p.name),
                           React.createElement('span', { className: 'tb-manage-id' }, p.pluginId + (p.currentPackageId ? ' · ' + p.currentPackageId : '') + (p.entryId ? ' · ' + p.entryId : '')),
                         ),
-                        React.createElement('span', { className: 'tb-pill ' + (p.running ? 'tb-pill-done' : 'tb-pill-todo') }, p.running ? '运行中' : '已停止'),
+                        React.createElement('span', { className: 'tb-pill ' + (p.running ? 'tb-pill-done' : 'tb-pill-todo') }, p.running ? i18nText('ui.running2') : i18nText('ui.stopped')),
                         p.defaultStart != null
                           ? React.createElement('button', {
                             type: 'button',
                             className: 'tb-pill-btn' + (p.defaultStart ? ' on' : ''),
-                            title: '下次重建的默认启停（启停记忆）——点击切换；只改记忆，不动当前运行状态',
+                            title: i18nText('ui.defaultStartStateForTheNextRebuildStartStopMemory'),
                             onClick: () => setDefaultPlugin(p),
-                          }, p.defaultStart ? '重启后启动' : '重启后关闭')
+                          }, p.defaultStart ? i18nText('ui.startAfterRebuild') : i18nText('ui.offAfterRebuild'))
                           : null,
                         React.createElement('button', {
                           type: 'button',
                           className: 'tb-btn tb-btn-sm tb-btn-ghost',
-                          title: p.hasClientHalf ? '含 Client 半，请到 Cordis 面板操作' : '重跑（重新从磁盘加载实现，改完代码点这个）',
+                          title: p.hasClientHalf ? i18nText('ui.hasAClientHalfUseTheCordisPanel') : i18nText('ui.restartReloadTheImplementationFromDiskClickThisAfterEditing'),
                           disabled: Boolean(p.hasClientHalf),
                           style: p.hasClientHalf ? { opacity: 0.4, cursor: 'default' } : null,
                           onClick: () => restartPlugin(p),
-                        }, '重跑'),
+                        }, i18nText('ui.restart')),
                         React.createElement('button', {
                           type: 'button',
                           className: 'tb-switch' + (p.running ? ' tb-switch-on' : ''),
                           // canStop=false：宿主缺少 stopFromPanel（停止降级）——运行中的插件开关禁用，停止的仍可启动
-                          title: p.hasClientHalf ? '含 Client 半，请到 Cordis 面板操作'
-                            : p.running ? (p.canStop === false ? '当前 DSH 缺少停止接口（stopFromPanel），无法停止' : '停止该插件')
-                            : '启动该插件',
+                          title: p.hasClientHalf ? i18nText('ui.hasAClientHalfUseTheCordisPanel')
+                            : p.running ? (p.canStop === false ? i18nText('ui.thisDshLacksTheStopApiStopfrompanelCannotStop') : i18nText('ui.stopThisPlugin'))
+                            : i18nText('ui.startThisPlugin'),
                           disabled: Boolean(p.hasClientHalf) || (p.running && p.canStop === false),
                           style: (p.hasClientHalf || (p.running && p.canStop === false)) ? { opacity: 0.4, cursor: 'default' } : null,
                           onClick: () => togglePlugin(p),
@@ -6180,14 +6235,14 @@ return {
                         return React.createElement('div', { key: 'cat-' + c.id },
                           React.createElement('div', {
                             className: 'tb-tree-cat' + (open ? ' tb-tree-cat-open' : '') + (dragId && catOf(dragId) !== c.id ? ' tb-tree-cat-drop' : ''),
-                            title: '点击折叠/展开；拖节点到此标题上即改分类（与导航行联动）',
+                            title: i18nText('ui.clickToCollapseExpandDropANodeOnThisHeading'),
                             onClick: () => toggleCat(c.id),
                             onDragOver: (e) => { if (dragId) e.preventDefault() },
                             onDrop: (e) => { e.preventDefault(); if (dragId) moveNode(dragId, c.id); setDragId(null) },
                           },
                             React.createElement('span', { className: 'tb-tree-chev' }, chevron),
                             React.createElement('span', { className: 'tb-tree-cat-label' }, c.label),
-                            React.createElement('span', { className: 'tb-note' }, list.length + ' 个 · ' + running + ' 运行'),
+                            React.createElement('span', { className: 'tb-note' }, list.length + i18nText('format.countSeparator') + running + i18nText('ui.running')),
                           ),
                           open ? React.createElement('div', { className: 'tb-tree-kids' }, list.map(manageRow)) : null,
                         )
@@ -6199,17 +6254,17 @@ return {
         body = currentCwd
           ? React.createElement('div', { className: 'tb-empty' },
               canRebuildFromDisk
-                ? '当前工作区未检测到 dsh-dynamic-toolbox\n切换到一个包含工具箱的工作区后自动加载；本工作区下不显示工具'
-                : '当前工作区暂未挂载本工具箱合集\n切换到一个有效工作区后自动加载；本工作区下不显示工具',
+                ? i18nText('ui.noDshDynamicToolboxDetectedInTheCurrentWorkspaceSwitch')
+                : i18nText('ui.thisToolboxBundleIsNotMountedInTheCurrentWorkspace'),
             )
           : React.createElement('div', { className: 'tb-empty' },
-              '暂无工具\n运行工具插件（如 Jira）后自动出现在这里；已停止的插件可在右上角管理按钮里重新启动',
+              i18nText('ui.noToolsYetToolPluginsEGJiraAppearHere'),
             )
       } else {
         body = React.createElement('div', { className: 'tb-frame', ref: panelRef, onClick: onPanelClick, onKeyDown: onPanelKeyDown, onInput: onPanelInput, onPointerDown: onFlowRailResizeDown },
           error ? React.createElement('div', { className: 'tb-error', role: 'alert' },
             String(error),
-            active === 'flow' ? React.createElement('button', { type: 'button', className: 'tb-btn', onClick: () => loadPanel('flow', 'refresh') }, '重新同步') : null,
+            active === 'flow' ? React.createElement('button', { type: 'button', className: 'tb-btn', onClick: () => loadPanel('flow', 'refresh') }, i18nText('ui.resync')) : null,
           ) : null,
           copied ? React.createElement('div', { className: 'tb-banner tb-banner-info' }, String(copied)) : null,
           active === 'flow' && flowUiNotice ? React.createElement('div', { className: 'tb-banner tb-banner-info', title: flowUiNotice }, String(flowUiNotice)) : null,
@@ -6218,7 +6273,7 @@ return {
             ? active === 'flow' && typeof document !== 'undefined'
               ? React.createElement('div', { className: 'tb-panel-html' }, React.createElement(FlowStablePanel, { html, workspace: currentCwd }))
               : React.createElement('div', { className: 'tb-panel-html', dangerouslySetInnerHTML: { __html: html } })
-            : React.createElement('div', { className: 'tb-notice' }, '加载面板…'),
+            : React.createElement('div', { className: 'tb-notice' }, i18nText('ui.loadingPanel')),
           flowZoomControl,
           flowSelectionBar,
           flowBringDialog,
@@ -6228,9 +6283,9 @@ return {
           showJumpLatest ? React.createElement('button', {
             type: 'button',
             className: 'tb-jump-latest',
-            title: '平滑回到当前面板的最新内容',
+            title: i18nText('ui.smoothlyReturnToTheLatestContentInThisPanel'),
             onClick: jumpToLatest,
-          }, '↓ 回到最新') : null,
+          }, i18nText('ui.backToLatest')) : null,
         )
       }
 
@@ -6254,8 +6309,8 @@ return {
         },
           React.createElement('span', {
             className: 'jr-drawer-title',
-            title: fullDisplayName + (managing ? ' · 管理' : ''),
-          }, managing ? compactDisplayName + ' · 管理' : compactDisplayName),
+            title: fullDisplayName + (managing ? i18nText('ui.manage') : ''),
+          }, managing ? compactDisplayName + i18nText('ui.manage') : compactDisplayName),
           themeButton,
           pipButton,
           gearButton,
@@ -6267,7 +6322,7 @@ return {
         managing || tools.length === 1 ? null : React.createElement('div', { className: 'tb-nav' },
           React.createElement('input', {
             className: 'tb-input tb-nav-search',
-            placeholder: '搜索工具（共 ' + tools.length + ' 个，匹配名称 / ID）',
+            placeholder: i18nText('ui.searchTools') + tools.length + i18nText('ui.totalMatchesNameId'),
             value: tabFilter,
             onChange: (e) => setTabFilter(e.target.value),
           }),
@@ -6276,13 +6331,13 @@ return {
               key: c.id,
               type: 'button',
               className: 'tb-chip' + (!searching && c.id === effCat ? ' tb-chip-on' : ''),
-              title: '分类「' + c.label + '」；管理页（右上角管理按钮）可把节点拖到别的分类',
+              title: i18nText('ui.category') + c.label + i18nText('ui.theManagePageManageButtonAtTheTopRightLets'),
               onClick: () => pickCat(c.id),
             }, c.label + ' · ' + catCounts[c.id]))),
           React.createElement(HRow, { className: 'tb-hrow tb-tools' },
             shownTools.length
               ? shownTools.map(toolButton)
-              : React.createElement('span', { className: 'tb-hrow-empty' }, searching ? '无匹配工具' : '该分类暂无运行中的工具')),
+              : React.createElement('span', { className: 'tb-hrow-empty' }, searching ? i18nText('ui.noMatchingTools') : i18nText('ui.noRunningToolsInThisCategory'))),
         ),
         React.createElement('div', { className: 'jr-drawer-body' }, body),
         handles,
@@ -6313,7 +6368,7 @@ return {
         drawerWithPortal,
         snapHint ? React.createElement('div', { className: 'jr-snap-indicator' }) : null,
         resize ? React.createElement('div', { className: 'jr-resize-badge' },
-          Math.round(width || 520) + ' × ' + (height ? Math.round(height) : '自动'),
+          Math.round(width || 520) + ' × ' + (height ? Math.round(height) : i18nText('ui.auto')),
         ) : null,
       )
       return RT.bundleId === 'dynamic' ? overlay : React.createElement('div', {
@@ -6323,12 +6378,13 @@ return {
     }
 
     function FlowglassSidebarView(props) {
+      useUiLanguage()
       const active = useIntegrationActive()
       if (!active) {
         return React.createElement('div', {
           'data-dsh-toolbox-scope': RT.domValue(),
           style: { width: '100%', height: '100%' },
-        }, React.createElement('div', { className: 'tb-notice' }, '流镜右侧栏承载暂不可用。'))
+        }, React.createElement('div', { className: 'tb-notice' }, i18nText('ui.theFlowglassSidebarHostIsTemporarilyUnavailable')))
       }
       return React.createElement(Drawer, {
         embedded: true,
@@ -6413,7 +6469,7 @@ return {
           name: 'shell.overlay',
           id: RT.slot('drawer'),
           order: 120,
-          label: RT.displayName + '抽屉',
+          label: RT.displayName + i18nText('ui.drawer'),
         },
         (props) => React.createElement(Drawer, props),
       ))
@@ -6459,25 +6515,27 @@ return {
         const nativeToolbox = OFFICIAL_TOOLBOX_ONLY
         const nativeId = nativeToolbox ? TOOLBOX_NATIVE_ID : FLOW_NATIVE_ID
         const nativeKind = nativeToolbox ? TOOLBOX_NATIVE_KIND : FLOW_NATIVE_KIND
-        const nativeTitle = nativeToolbox ? '工具箱' : '流镜'
-        const nativeDescription = nativeToolbox ? '打开工作区工具箱' : '查看当前会话、工具调用与子代理执行流程'
+        const nativeTitle = () => nativeToolbox ? i18nText('ui.toolbox') : i18nText('ui.flowglass')
+        const nativeDescription = () => nativeToolbox ? i18nText('ui.openTheWorkspaceToolbox') : i18nText('ui.viewTheCurrentSessionToolCallsAndSubagentExecutionFlow')
         // page type：无 resource patterns（按 kind 打开）；guide 项排在文件等常用入口之后
         const definition = {
           id: nativeId,
           kind: nativeKind,
-          title: () => nativeTitle,
+          title: nativeTitle,
           guide: [{
             id: nativeKind,
             order: 40,
-            title: () => nativeTitle,
-            description: () => nativeDescription,
+            title: nativeTitle,
+            description: nativeDescription,
             icon: nativeToolbox ? toolboxGlyph : flowGlyph,
           }],
         }
         let disposeType = null
         let disposeBody = null
+        let disposeTitle = null
         const nativeSlots = nativeCtx.get('slots')
         const retract = () => {
+          if (disposeTitle) { try { disposeTitle() } catch (e) {} disposeTitle = null }
           if (disposeBody) { try { disposeBody() } catch (e) {} disposeBody = null }
           if (disposeType) { try { disposeType() } catch (e) {} disposeType = null }
           nativeOpenTab = null
@@ -6489,6 +6547,12 @@ return {
           {
             if (!disposeType) {
               try { disposeType = tabs.register(definition) } catch (e) { retract(); return }
+              disposeTitle = nativeSlots && typeof nativeSlots.inject === 'function'
+                ? nativeCtx.effect(() => nativeSlots.inject('sidebar.right.pane.tab.title', () => nativeSlots.register(
+                  { name: 'sidebar.right.pane.tab.title', key: nativeId },
+                  () => { useUiLanguage(); return nativeTitle() },
+                )))
+                : null
               disposeBody = nativeSlots && typeof nativeSlots.inject === 'function'
                 ? nativeCtx.effect(() => nativeSlots.inject('sidebar.right.pane.tab', () => nativeSlots.register(
                   { name: 'sidebar.right.pane.tab', key: nativeId },
@@ -6545,11 +6609,11 @@ return {
         bsService = service
         bsDescriptor = {
           id: FLOW_TAB_ID,
-          title: '流镜',
+          title: i18nText('ui.flowglass'),
           order: 35,
           // 原生多 pane 语义下 single 只保证目标 pane 内去重（0.19 契约）
           single: true,
-          description: '查看当前会话、工具调用与子代理执行流程',
+          description: i18nText('ui.viewTheCurrentSessionToolCallsAndSubagentExecutionFlow'),
           icon: (size) => React.createElement('svg', {
             width: size || 16, height: size || 16, viewBox: '0 0 16 16', fill: 'none',
             stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round', strokeLinejoin: 'round',

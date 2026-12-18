@@ -76,7 +76,7 @@ export const buildBundle = (loader, opts) => {
     key: entry.key,
     inject: entry.inject || [],
     modelTools: entry.modelTools || [],
-    source: entry.hostFiles.map(loader.read).join('\n'),
+    source: (entry.key === 'flow' ? ['shared/i18n.js'] : []).concat(entry.hostFiles).map(loader.read).join('\n'),
   }))
   const clientFeatures = featureEntries.filter((entry) => entry.clientFile).map((entry) => ({
     key: entry.key,
@@ -163,6 +163,7 @@ export const buildBundle = (loader, opts) => {
     ['lib/remote.js', remoteJs],
     ...featureHostFiles,
     ['LICENSE', loader.read('LICENSE')],
+    ...(isFlowglass ? ['locale/en.json', 'locale/zh.json', 'docs/plugin.en.md', 'docs/plugin.zh.md'].map(file => [file, loader.read(file)]) : []),
   ])
   const summary = {
     bundleId, packageName, version, label, mode: 'native-static',

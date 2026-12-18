@@ -1,6 +1,7 @@
 // Canonical plain-script Client assembly used by native builds, disk RPC loaders,
 // inline payloads and tests. These files contain no ESM imports at runtime.
 export const TOOLBOX_CLIENT_FILES = Object.freeze([
+  'shared/i18n.js',
   'plugins/toolbox/flow-launch.js',
   'plugins/toolbox/flow-stable.js',
   'plugins/toolbox/client.js',
