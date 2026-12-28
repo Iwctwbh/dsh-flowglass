@@ -49,7 +49,7 @@ const check = (label, cond, detail) => {
     !JSON.parse(files.get('BUILDINFO.json')).profile.bridgeService
       && !host.includes('ctx.provide(TOOLBOX_RUNTIME.bridgeService'))
   check('Flow Client 显式注入 sessions，并仅通过注入属性读取',
-    client.includes("const inject = ['slots', 'remote', 'timer', 'sessions']")
+    client.includes("const inject = ['slots', 'remote', 'std:timer', 'sessions']")
       && client.includes('const sessionsClient = ctx.sessions')
       && !client.includes("ctx.get('sessions') || ctx.sessions"))
   check('Remote strict codec 同时支持旧 schema 与 alpha.2 create() 工厂',

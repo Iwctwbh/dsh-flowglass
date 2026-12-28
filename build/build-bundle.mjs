@@ -91,7 +91,8 @@ export const buildBundle = (loader, opts) => {
   const indexJs = renderNativeHost({
     packageName, profile, runtimeSource, sharedHostSource,
     hostFeatures: splitComponents ? [] : hostFeatures,
-    inject: splitComponents ? [] : inject,
+    // Native Flowglass uses Cordis' namespaced timer service since DSH 0.4.
+    inject: splitComponents ? [] : inject.map(key => isFlowglass && key === 'timer' ? 'std:timer' : key),
     bridgeMethods,
     hasModelTools: splitComponents ? false : hasModelTools,
     exposeBridge: splitComponents,

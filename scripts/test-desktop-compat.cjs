@@ -53,11 +53,13 @@ const check = (label, value) => { assert.ok(value, label); fs.writeSync(1, 'PASS
   ctx.provide('sessionQuery', { async readSession(id) { return { session: { id, cwd: rootDir }, events: [] } }, async listSessions() { return [] } })
   ctx.provide('fs', {})
   ctx.provide('sessions', { get() { return undefined } })
-  ctx.plugin(timer.TimerService)
+  await ctx.plugin(timer.TimerService)
   try {
     const hostSource = built.files.get('lib/index.js').replace(/^import .*$/gm, '').replace(/^export /gm, '')
-    const host = await new Function('TypertRemoteService', 'Remote', 'return (async () => {\n' + hostSource + '\nreturn { apply }\n})()')(protocol.TypertRemoteService, protocol.Remote)
-    await host.apply(ctx)
+    const host = await new Function('TypertRemoteService', 'Remote', 'return (async () => {\n' + hostSource + '\nreturn { name, inject, apply }\n})()')(protocol.TypertRemoteService, protocol.Remote)
+    for (const key of host.inject) check('Desktop supplies Host dependency ' + key, ctx.get(key))
+    const fiber = await ctx.plugin(host)
+    check('Host activated by Cordis', fiber.committed && host.inject.every(key => key in fiber.committed))
     const profile = JSON.parse(built.files.get('BUILDINFO.json')).profile
     const remote = ctx.get(profile.remoteService)
     check('real Cordis/Typert registers all four Remote methods', protocol.remoteMethods(remote).length === 4)

@@ -3,7 +3,7 @@ import { TypertRemoteService, Remote } from '@deepseek-ai/dsh-typert-protocol'
 
 
 export const name = "dsh-flowglass"
-export const inject = ["fs","sessionQuery","timer"]
+export const inject = ["fs","sessionQuery","std:timer"]
 
 const TOOLBOX_RUNTIME_OVERRIDES = {
   "mode": "static-bundle",

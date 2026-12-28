@@ -31,7 +31,7 @@ export const renderNativeClient = ({
     const React = require('react')
 ${markdownRuntime}
     const name = ${JSON.stringify(packageName + '/client')}
-    const inject = ['slots', 'remote', 'timer', 'sessions']
+    const inject = ['slots', 'remote', '${profile.bundleId === 'flow' ? 'std:timer' : 'timer'}', 'sessions']
 
     const TOOLBOX_RUNTIME_OVERRIDES = ${JSON.stringify(profile, null, 2)}
 ${runtimeSource}

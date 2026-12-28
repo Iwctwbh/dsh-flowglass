@@ -9,7 +9,7 @@ window.__ModuleLoader__.load({
     const TOOLBOX_UI_PRIMITIVES = Object.freeze({ Button: TOOLBOX_BUTTON, Switch: TOOLBOX_SWITCH, Input: TOOLBOX_INPUT })
     const { createPortal: TOOLBOX_CREATE_PORTAL } = require('react-dom')
     const name = "dsh-flowglass/client"
-    const inject = ['slots', 'remote', 'timer', 'sessions']
+    const inject = ['slots', 'remote', 'std:timer', 'sessions']
 
     const TOOLBOX_RUNTIME_OVERRIDES = {
   "mode": "static-bundle",
