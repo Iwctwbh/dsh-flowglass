@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.8 - 2026-12-28
+
+- Flowglass 的 Host 和 Client 改用 `std:timer`，适配 DSH 0.4。Dynamic Toolbox 同步更新版本号。
+
 ## 0.7.7 - 2026-12-28
 
 - Flowglass 和 Dynamic Toolbox 将 DSH peer 依赖范围放宽到 `*`。
