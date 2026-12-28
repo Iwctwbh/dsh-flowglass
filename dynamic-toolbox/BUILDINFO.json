@@ -1,7 +1,7 @@
 {
   "bundleId": "dynamic-toolbox",
   "packageName": "dsh-dynamic-toolbox",
-  "version": "0.7.6",
+  "version": "0.7.7",
   "displayName": "工具箱",
   "mode": "native-static",
   "dynamicApprovalRequired": false,
