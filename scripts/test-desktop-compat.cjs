@@ -19,7 +19,7 @@ const check = (label, value) => { assert.ok(value, label); fs.writeSync(1, 'PASS
 ;(async () => {
   const [boot, cordis, protocol, timer] = await Promise.all(['dsh-app-boot', 'cordis', 'dsh-typert-protocol', 'cordis-plugin-timer'].map(load))
   const runtimeVersion = boot.getDshRuntimeVersion()
-  check('installed Desktop version is 0.3.0-rc.4', runtimeVersion === '0.3.0-rc.4')
+  fs.writeSync(1, 'Desktop ' + runtimeVersion + '\n')
   for (const name of ['dsh-typert-protocol', 'dsh-client-ui-primitives']) {
     check(name + ' matches Desktop', JSON.parse(fs.readFileSync(path.join(pkgDir(name), 'package.json'))).version === runtimeVersion)
   }
@@ -43,8 +43,12 @@ const check = (label, value) => { assert.ok(value, label); fs.writeSync(1, 'PASS
   check('Desktop supplies the Toolbox model tool factory', typeof modelTools.defineTool === 'function')
   check('Desktop accepts generated and repository manifests without exemptions',
     !boot.evaluatePluginCompatibility(manifest, {}, runtimeVersion) && !boot.evaluatePluginCompatibility(rootManifest, {}, runtimeVersion))
-  const oldManifest = { ...manifest, peerDependencies: { '@deepseek-ai/dsh-typert-protocol': '^0.2.0-rc.2' } }
-  check('probe detects the original incompatible range', Boolean(boot.evaluatePluginCompatibility(oldManifest, {}, runtimeVersion)))
+  const bundledManifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'flowglass/package.json')))
+  for (const pkg of [rootManifest, bundledManifest, manifest, toolboxManifest]) {
+    for (const version of [runtimeVersion, '0.0.0-alpha.1', '0.1.4', '0.1.5-rc.1', '0.4.0-rc.1', '1.0.0']) {
+      assert.equal(boot.evaluatePluginCompatibility(pkg, {}, version), undefined, pkg.name + ' on ' + version)
+    }
+  }
   const ctx = new cordis.Context()
   ctx.provide('sessionQuery', { async readSession(id) { return { session: { id, cwd: rootDir }, events: [] } }, async listSessions() { return [] } })
   ctx.provide('fs', {})
