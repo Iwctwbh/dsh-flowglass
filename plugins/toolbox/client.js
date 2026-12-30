@@ -620,9 +620,13 @@ return {
       '.fl-glyph{flex:none;font-size:calc(9px*var(--tb-fs,1));line-height:1;opacity:.9}',
       '.fl-node-head{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}',
       '.fl-node-meta{display:inline-flex;align-items:center;gap:6px;margin-left:auto;flex:none;min-width:0}',
-      // 用户/助手消息卡头单行：标签、模型、时间、耗时同行，模型过长省略，不与右侧操作按钮重叠
-      '[data-flow] .fl-node[data-flow-role] .fl-node-head{flex-wrap:nowrap}',
-      '[data-flow] .fl-node[data-flow-role] .fl-model{max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      // 时间固定在首行，模型名按剩余宽度省略，错误和重试徽标各占一行。
+      '[data-flow] .fl-node[data-flow-role="ai"] .fl-node-head{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;column-gap:4px}',
+      '[data-flow] .fl-node.fl-live[data-flow-role="ai"] .fl-node-head{grid-template-columns:auto auto auto minmax(0,1fr) auto}',
+      '[data-flow] .fl-node[data-flow-role="ai"] .fl-tag{padding-inline:0}',
+      '[data-flow] .fl-node-head .fl-node-meta{grid-column:-2;grid-row:1;max-width:100%;flex-wrap:wrap;row-gap:0}',
+      '[data-flow] .fl-node-head .fl-retry{grid-column:1/-1;justify-self:start;box-sizing:border-box;max-width:100%;white-space:normal;overflow-wrap:anywhere}',
+      '[data-flow] .fl-node[data-flow-role] .fl-model{min-width:0;max-width:100%;justify-self:start;padding-inline:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
       '.fl-tag{flex:none;display:inline-flex;align-items:center;height:17px;padding:0 6px;border-radius:4px;font-size:calc(10px*var(--tb-fs,1));font-weight:700;letter-spacing:.3px}',
       // 重试/失败徽标（流镜助手卡头）：等待=琥珀 / 成功=绿 / 失败与错误码=红 / 未成行=灰
       '.fl-retry{flex:none;display:inline-flex;align-items:center;height:15px;padding:0 5px;border-radius:4px;font-size:calc(9.5px*var(--tb-fs,1));font-weight:600;letter-spacing:.2px}',
@@ -816,6 +820,20 @@ return {
       '.fg-settings-title{margin:0;font-size:16px;line-height:1.4;font-weight:650}',
       '.fg-settings-sub{margin:4px 0 0;color:var(--dsw-alias-label-secondary,#9a9ba6);font-size:12px;line-height:1.6}',
       '.fg-settings-section{display:flex;flex-direction:column;gap:12px;padding:16px;border:1px solid var(--dsw-alias-border-l1,#35363e);border-radius:10px;background:var(--dsw-alias-bg-base,#17181d)}',
+      '.fl-audit{display:inline-block;max-width:100%;box-sizing:border-box;border-radius:5px;padding:2px 6px;font-size:.86em;font-weight:600;line-height:1.5;overflow-wrap:anywhere;white-space:normal;background:color-mix(in srgb,currentColor 10%,transparent)}',
+      '.fl-audit-watch{color:var(--dsw-alias-state-warning-primary,var(--fg-warning))}',
+      '.fl-audit-high{color:color-mix(in srgb,#ef8329 60%,var(--fg-text))}',
+      '.fl-audit-danger{color:var(--fg-danger)}',
+      '.fl-audit-row{max-width:100%;text-align:left;white-space:normal}',
+      '.fl-audit-detail{flex:none;display:flex;flex-direction:column;gap:6px;max-height:25vh;overflow:auto;overflow-wrap:anywhere}',
+      '.fl-audit-finding{border-left:2px solid currentColor;border-radius:3px;padding:6px 9px;background:color-mix(in srgb,currentColor 6%,transparent);font-size:.94em;line-height:1.55}',
+      '.fl-audit-finding>div{margin-top:2px;color:var(--fg-muted)}',
+      '.fg-audit-info{display:grid;grid-template-columns:auto minmax(0,1fr);gap:9px 14px;margin:0;padding:12px 0 0;border-top:1px solid var(--fg-border);font-size:.92em;line-height:1.6}',
+      '.fg-audit-info dt{color:var(--fg-muted)}.fg-audit-info dd{margin:0;overflow-wrap:anywhere}',
+      '.fg-audit-info code{display:inline-block;box-sizing:border-box;max-width:100%;white-space:pre-wrap;padding:2px 6px;background:var(--fg-canvas);border-radius:4px;color:var(--fg-text)}',
+      '.fg-settings-rule-tabs{display:flex;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--fg-border);margin-bottom:10px}',
+      '.fg-settings-rule-tabs button{background:none;color:var(--fg-muted);font:inherit;border:0;border-bottom:2px solid transparent;padding:6px 2px;cursor:pointer}',
+      '.fg-settings-rule-tabs button[aria-pressed=true]{color:var(--fg-text);border-color:var(--fg-accent);font-weight:600}',
       '.fg-settings-section-head{display:flex;align-items:center;justify-content:space-between;gap:12px}',
       '.fg-settings-section h3{margin:0;font-size:14px;font-weight:650}',
       '.fg-settings-note{margin:0;color:var(--dsw-alias-label-secondary,#9a9ba6);font-size:11.5px;line-height:1.6}',
@@ -839,7 +857,6 @@ return {
       '.fg-settings-lane-total{align-self:center;color:var(--dsw-alias-label-secondary,#9a9ba6);font-size:11.5px;font-variant-numeric:tabular-nums}',
       '.fg-settings-lane-total.is-invalid{color:var(--tb-danger-text,#f28b82)}',
       '.fg-settings-select,.fg-settings-input{width:min(210px,45%);height:30px;padding:0 9px;border:1px solid var(--dsw-alias-border-l2,#454650);border-radius:6px;background:var(--dsw-alias-bg-layer-1,#26272e);color:inherit;font:inherit;font-size:12px;box-sizing:border-box}',
-      '.fg-settings-input.is-official{height:auto;padding:0;border:0;background:transparent}',
       '.fg-settings-toggle{position:relative;flex:none;width:36px;height:21px;padding:0;border:1px solid var(--dsw-alias-border-l2,#454650);border-radius:999px;background:var(--dsw-alias-bg-layer-1,#26272e);cursor:pointer}',
       '.fg-settings-toggle>span{position:absolute;left:2px;top:2px;width:15px;height:15px;border-radius:50%;background:var(--dsw-alias-label-tertiary,#777884);transition:transform .15s,background .15s}',
       '.fg-settings-toggle.is-on{border-color:var(--tb-accent,#3f6fd9);background:var(--tb-accent,#3f6fd9)}',
@@ -859,7 +876,10 @@ return {
       '.fg-settings-rule-head>strong{flex:1;min-width:0;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
       '.fg-settings-rule-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}',
       '.fg-settings-rule-grid label{display:flex;flex-direction:column;gap:4px;min-width:0;color:var(--dsw-alias-label-tertiary,#777884);font-size:10.5px}',
-      '.fg-settings-rule-grid .fg-settings-input{width:100%;max-width:none}',
+      '.fg-settings .fg-settings-rule-grid :is(.fg-settings-input,.fg-settings-select,.fg-settings-color){box-sizing:border-box;width:100%;min-width:0;max-width:none;min-height:32px;border:1px solid color-mix(in srgb,var(--fg-text) 16%,var(--fg-border));border-radius:6px;background:var(--fg-canvas);color:var(--fg-text)}',
+      '.fg-settings .fg-settings-rule-grid :is(.fg-settings-input,.fg-settings-select){padding:5px 9px;font-size:1em}',
+      '.fg-settings .fg-settings-rule-grid :is(.fg-settings-input,.fg-settings-select,.fg-settings-color):hover{border-color:var(--fg-subtle)}',
+      '.fg-settings .fg-settings-rule-grid :is(.fg-settings-input,.fg-settings-select,.fg-settings-color):focus-within{outline:2px solid color-mix(in srgb,var(--fg-accent) 25%,transparent);border-color:var(--fg-accent)}',
       '.fg-settings-color{width:100%;height:30px;padding:2px;border:1px solid var(--dsw-alias-border-l2,#454650);border-radius:6px;background:var(--dsw-alias-bg-layer-1,#26272e);cursor:pointer}',
       '@media(max-width:760px){.fg-settings-grid{grid-template-columns:minmax(0,1fr)}.fg-settings-rule-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}',
       '.fl-skill-hero{display:flex;align-items:center;gap:7px;padding:8px;border:1px solid var(--tb-accent-border,rgba(91,141,239,.38));border-radius:7px;background:var(--tb-accent-bg,rgba(91,141,239,.08))}',
@@ -1143,10 +1163,11 @@ return {
       '[data-flow] .fl-rail-body>.fl-sec{flex:1;min-height:180px}',
       '[data-flow] .fl-rail-body>.fl-sec>:is(.fl-pre,.fl-markdown-rendered){flex:1;min-height:0;max-height:none}',
       '[data-flow] .fl-rail-body>:is(.fl-tool-input,.fl-technical-info,.fl-detail-status){flex:none}',
-      '[data-flow] .fl-rail-body.fl-tool-io{display:grid;grid-template-rows:auto minmax(0,2fr) minmax(0,3fr) auto;overflow:hidden}',
-      '[data-flow] .fl-tool-io:has(>.fl-tool-input:not([open])){grid-template-rows:auto auto minmax(0,1fr) auto}',
-      '[data-flow] .fl-tool-io>.fl-tool-input{min-height:0;overflow:auto}[data-flow] .fl-tool-io>.fl-tool-input .fl-pre{max-height:none}',
-      '[data-flow] .fl-tool-io>.fl-sec{min-height:0;overflow:hidden}[data-flow] .fl-tool-io>.fl-technical-info{max-height:20vh;overflow:auto}',
+      // Optional findings must not take the input or output row. Short sections use their natural height.
+      '[data-flow] .fl-tool-io>.fl-tool-input{max-height:40%;overflow:auto}[data-flow] .fl-tool-io>.fl-tool-input .fl-pre{max-height:none}',
+      '[data-flow] .fl-rail-body.fl-tool-io>.fl-sec{flex:0 1 auto;min-height:5em}',
+      '[data-flow] .fl-rail-body.fl-tool-io>.fl-sec>.fl-pre{flex:0 1 auto}',
+      '[data-flow] .fl-tool-io>.fl-technical-info{max-height:20vh;overflow:auto}',
       '[data-flow] .fl-sec{min-width:0;gap:6px}',
       '[data-flow] :is(.fl-pre,.fl-markdown-rendered){min-width:0;max-width:100%;padding:10px 12px;border-color:var(--fg-border);background:var(--fg-canvas);color:var(--fg-text);font-size:calc(var(--fg-font-size)*var(--tb-fs-detail,1));line-height:1.65;overflow-wrap:anywhere;word-break:normal}',
       '[data-flow] .fl-pre{white-space:pre-wrap}',
@@ -1167,12 +1188,15 @@ return {
       '[data-flow] .fl-unavailable{padding:9px 11px;border-left:2px solid var(--fg-warning);background:var(--fg-raised)}',
       '[data-flow] .fl-bookmark-btn{flex:none;min-height:26px;padding:2px 6px;border:1px solid transparent;border-radius:5px;background:var(--fg-surface);color:var(--fg-muted);font:inherit;font-size:calc(var(--fg-font-size)*.74);line-height:1.5;cursor:pointer}',
       '[data-flow] .fl-bookmark-btn:hover,[data-flow] .fl-bookmark-btn.is-bookmarked{color:var(--fg-accent);border-color:var(--fg-border);background:var(--fg-selected)}',
-      '[data-flow] .fl-node>.fl-bookmark-btn{position:absolute;top:5px;right:6px;opacity:0;pointer-events:none}',
+      '[data-flow] .fl-node>.fl-bookmark-btn{padding-inline:1px;position:absolute;top:5px;right:6px;opacity:0;pointer-events:none}',
       '[data-flow] .fl-node[data-flow-role="ai"]{padding-right:12px}',
-      '[data-flow] .fl-node[data-flow-role="ai"]>.fl-bookmark-btn{right:36px}',
-      '[data-flow] .fl-node-head{padding-right:46px}',
-      '[data-flow] .fl-node[data-flow-role="ai"] .fl-node-head{padding-right:76px}',
-      '[data-flow] .fl-node:is(:hover,:focus-within)>.fl-bookmark-btn,[data-flow] .fl-node>.fl-bookmark-btn.is-bookmarked{opacity:1;pointer-events:auto}',
+      // 隐藏的标记按钮保留键盘焦点入口，显示时才参与列宽计算。
+      '[data-flow] .fl-node[data-flow-role]{display:grid;grid-template-columns:minmax(0,1fr) auto auto;column-gap:0;align-items:start}',
+      '[data-flow] .fl-node[data-flow-role]>.fl-node-open{display:grid;grid-template-columns:subgrid;grid-column:1/-1;grid-row:1;column-gap:0}',
+      '[data-flow] .fl-node-head{grid-column:1}',
+      '[data-flow] .fl-node-open>.fl-preview{grid-column:1/-1}',
+      '[data-flow] .fl-node[data-flow-role]>.fl-branch-btn{position:relative;inset:auto;grid-row:1;grid-column:3;margin:-3px -6px 0 4px}',
+      '[data-flow] .fl-node:is(:hover,:focus-within)>.fl-bookmark-btn,[data-flow] .fl-node>.fl-bookmark-btn.is-bookmarked{position:relative;inset:auto;grid-row:1;grid-column:2;margin:-3px 0 0 2px;opacity:1;pointer-events:auto}',
       '[data-flow] .fl-overview-list{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-self:stretch;min-width:0}',
       '.jr-drawer [data-flow][data-flow-board][data-flow-view="compact"]>.tb-pane-body{flex-direction:column;justify-content:flex-start}',
       '[data-flow] .fl-overview-source{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;min-width:0;padding:8px 10px;border-bottom:1px solid var(--fg-border);color:var(--fg-muted);font-size:.84em}',
@@ -1370,6 +1394,21 @@ return {
     const FLOW_SETTINGS_EVENT = RT.event('flow-settings-changed')
     const FLOW_PREFERENCES_KEY = RT.storageKey('flow.preferences')
     const FLOW_PREFERENCES_DEFAULTS_MIGRATION_KEY = RT.storageKey('flow.preferences-defaults-1s-v1')
+    const FLOW_AUDIT_KEY = RT.storageKey('flow.audit-rules')
+    const FLOW_AUDIT_VERSION = RT.storageKey('flow.audit-version')
+    const readFlowAudit = () => {
+      try {
+        const raw = localStorage.getItem(FLOW_AUDIT_KEY)
+        const rows = RT.flowAuditRules(raw)
+        // Extend older lists without restoring deleted defaults or overriding opt-outs.
+        if (!raw || !rows.some(row => row.enabled) || localStorage.getItem(FLOW_AUDIT_VERSION) === '2') return rows
+        const additions = RT.flowAuditRules().filter(rule =>
+          ['archive', 'encrypted', 'transform', 'blob', 'secret', 'chain'].includes(rule.kind) &&
+          !rows.some(row => row.kind === rule.kind))
+        return rows.concat(additions).slice(0, 30)
+      }
+      catch (e) { return RT.flowAuditRules() }
+    }
     const FLOW_RULES_KEY = RT.storageKey('flow.presentation-rules')
     const FLOW_PREFERENCES_DEFAULTS = Object.freeze({
       autoOpenOnSessionSwitch: true,
@@ -1481,15 +1520,20 @@ return {
       if (typeof localStorage === 'undefined') return
       localStorage.setItem(FLOW_RULES_KEY, raw)
     }
-    const writeFlowSettings = (preferences, rules) => {
+    const writeFlowSettings = (preferences, rules, audit) => {
+      let nextAudit
+      try { nextAudit = RT.flowAuditRules(audit) }
+      catch (e) { throw new Error(i18nText('audit.invalid')) }
       if (!parseFlowLaneRatio(preferences && preferences.laneRatio)) throw new Error(i18nText('ui.laneWidthsMustBeMultiplesOf5Between10And'))
       const nextPreferences = normalizeFlowPreferences(preferences)
       const nextRules = normalizeFlowRulesForStorage(rules)
       if (typeof localStorage === 'undefined') throw new Error(i18nText('ui.localSettingsAreNotSupportedInThisBrowser'))
       localStorage.setItem(FLOW_PREFERENCES_KEY, JSON.stringify(nextPreferences))
       localStorage.setItem(FLOW_RULES_KEY, JSON.stringify(nextRules))
+      localStorage.setItem(FLOW_AUDIT_KEY, JSON.stringify(nextAudit))
+      localStorage.setItem(FLOW_AUDIT_VERSION, '2')
       try { if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(FLOW_SETTINGS_EVENT)) } catch (e) {}
-      return { preferences: nextPreferences, rules: nextRules }
+      return { preferences: nextPreferences, rules: nextRules, audit: nextAudit }
     }
 
     // ===== 官方右侧栏承载（Flowglass + 原生静态工具箱）=====
@@ -2011,10 +2055,15 @@ return {
       const initialRules = React.useMemo ? React.useMemo(() => readFlowRuleObjects(), []) : readFlowRuleObjects()
       const [preferences, setPreferences] = React.useState(initialPreferences)
       const [rules, setRules] = React.useState(initialRules)
-      const [savedKey, setSavedKey] = React.useState(() => JSON.stringify({ preferences: initialPreferences, rules: initialRules }))
+      const [auditRules, setAuditRules] = React.useState(readFlowAudit)
+      const [auditInfo, setAuditInfo] = React.useState(null)
+      const [editingAudit, setEditingAudit] = React.useState(null)
+      const [auditTab, setAuditTab] = React.useState(false)
+      const [restoreKey, setRestoreKey] = React.useState(null)
+      const [savedKey, setSavedKey] = React.useState(() => JSON.stringify({ preferences: initialPreferences, rules: initialRules, audit: auditRules }))
       const [notice, setNotice] = React.useState(null)
       const [editingRule, setEditingRule] = React.useState(null)
-      const currentKey = JSON.stringify({ preferences, rules })
+      const currentKey = JSON.stringify({ preferences, rules, audit: auditRules })
       const dirty = currentKey !== savedKey
       const h = React.createElement
       const UiButton = flowUiPrimitives && flowUiPrimitives.Button
@@ -2058,33 +2107,118 @@ return {
         control,
       )
       const reloadStaged = () => {
+        setRestoreKey(null)
         const nextPreferences = readFlowPreferences()
         const nextRules = readFlowRuleObjects()
         setPreferences(nextPreferences)
         setRules(nextRules)
         setEditingRule(null)
-        setSavedKey(JSON.stringify({ preferences: nextPreferences, rules: nextRules }))
+        const audit = readFlowAudit()
+        setAuditRules(audit)
+        setAuditInfo(null)
+        setEditingAudit(null)
+        setSavedKey(JSON.stringify({ preferences: nextPreferences, rules: nextRules, audit }))
         setNotice(null)
       }
       const save = (event) => {
+        setRestoreKey(null)
         if (event && typeof event.preventDefault === 'function') event.preventDefault()
         try {
-          const saved = writeFlowSettings(preferences, rules)
+          const saved = writeFlowSettings(preferences, rules, auditRules)
           const nextRules = cloneFlowRules(saved.rules)
           setPreferences(saved.preferences)
           setRules(nextRules)
-          setSavedKey(JSON.stringify({ preferences: saved.preferences, rules: nextRules }))
+          setAuditRules(saved.audit)
+          setSavedKey(JSON.stringify(saved))
           setNotice({ error: false, text: i18nText('ui.settingsSavedAndAppliedToFlowglassInThisBrowser') })
         } catch (error) {
           setNotice({ error: true, text: String((error && error.message) || error) })
         }
       }
+      const auditLabel = i18nText('audit.tab')
+      const changeAudit = (rows, index) => {
+        if (rows.length !== auditRules.length) setAuditInfo(null)
+        setAuditRules(rows)
+        setEditingAudit(index)
+        setNotice(null)
+      }
+      const restoreControls = restoreKey === currentKey
+        ? h('div', { className: 'fg-settings-actions' },
+          h('span', { className: 'fg-settings-note', role: 'status' }, i18nText('ui.replacesTheCurrentRuleListTakesEffectAfterSavingSettings')),
+          button({ type: 'button', className: 'fg-settings-button', onClick: () => setRestoreKey(null) }, i18nText('ui.cancel')),
+          button({ type: 'button', className: 'fg-settings-button danger', onClick: () => {
+            setRestoreKey(null)
+            if (auditTab) { setAuditInfo(null); changeAudit(RT.flowAuditRules(), null) }
+            else {
+              setRules(cloneFlowRules(FLOW_DEFAULT_PRESENTATION_RULES))
+              setEditingRule(null)
+              setNotice(null)
+            }
+          } }, i18nText('ui.confirmRestore')))
+        : button({ type: 'button', className: 'fg-settings-button', onClick: () => setRestoreKey(currentKey) }, i18nText('ui.restoreBuiltInRules'))
+      const auditExamples = {
+        credentials: 'Test-Path .env',
+        policy: 'edit · AGENTS.md',
+        network: 'Invoke-WebRequest https://example.invalid -Method Head',
+        pipe: 'curl <URL> | sh',
+        encoded: 'pwsh -EncodedCommand <…>',
+        upload: 'upload · input_file = .env',
+        archive: 'Compress-Archive demo.txt demo.zip',
+        encrypted: '7z · -p · demo.7z',
+        transform: 'Get-FileHash demo.txt -Algorithm SHA512',
+        blob: 'Base64 · 2,048',
+        secret: '-----BEGIN … PRIVATE KEY-----',
+        chain: i18nText('audit.chainExample'),
+      }
+      const auditCards = auditTab && auditRules.map((rule, index) => {
+        const custom = rule.kind === 'custom'
+        const title = custom ? rule.name || i18nText('audit.custom') : i18nText('audit.' + rule.kind)
+        const update = patch => changeAudit(auditRules.map((r, i) => i === index ? { ...r, ...patch } : r), editingAudit)
+        const editing = editingAudit === index
+        const expanded = auditInfo === index
+        const info = expanded && h('dl', { className: 'fg-audit-info' },
+          h('dt', null, i18nText('audit.info.condition')),
+          h('dd', null, i18nText('audit.info.' + rule.kind)),
+          h('dt', null, i18nText(custom ? 'audit.info.keyword' : 'audit.info.example')),
+          h('dd', null, h('code', null, custom ? rule.keyword || '—' : auditExamples[rule.kind])),
+          h('dt', null, i18nText('audit.info.limit')),
+          h('dd', null, i18nText('audit.info.' + rule.kind + 'Limit')))
+        const input = (key, maxLength) => h('label', null, h('span', null, i18nText('audit.' + key)),
+          h('input', { className: 'fg-settings-input', value: rule[key], maxLength, onChange: e => update({ [key]: e.currentTarget.value }) }))
+        return h('article', { key: index, className: 'fg-settings-rule' + (rule.enabled ? '' : ' is-off') },
+          h('div', { className: 'fg-settings-rule-head' },
+            toggle(i18nText('ui.enableRule') + ' ' + title, rule.enabled, enabled => update({ enabled })),
+            h('strong', null, title),
+            h('span', { className: 'fl-audit fl-audit-' + rule.level }, i18nText('audit.' + rule.level)),
+            button({ type: 'button', className: 'fg-settings-button', 'aria-expanded': expanded,
+              'aria-label': i18nText('ui.details') + ' · ' + title,
+              onClick: () => setAuditInfo(expanded ? null : index) }, i18nText(expanded ? 'ui.collapse' : 'ui.details')),
+            button({ type: 'button', className: 'fg-settings-button', 'aria-expanded': editing,
+              'aria-label': i18nText('ui.editRule', { title }), onClick: () => setEditingAudit(editing ? null : index) }, i18nText(editing ? 'ui.collapse' : 'ui.edit')),
+            button({ type: 'button', className: 'fg-settings-button danger', 'aria-label': i18nText('ui.deleteRule', { title }),
+              onClick: () => changeAudit(auditRules.filter((_, i) => i !== index), null) }, i18nText('ui.delete'))),
+          h('p', { className: 'fg-settings-rule-summary' }, custom ? i18nText('audit.keyword') + ' · ' + rule.keyword : i18nText('audit.' + rule.kind + 'Hint')),
+          info,
+          editing ? h('div', { className: 'fg-settings-rule-grid' },
+            custom ? input('name', 60) : null, custom ? input('keyword', 128) : null,
+            h('label', null, h('span', null, i18nText('audit.level')),
+              h('select', { className: 'fg-settings-select', value: rule.level, onChange: e => update({ level: e.currentTarget.value }) },
+                ['watch', 'high', 'danger'].map(level => option(level, i18nText('audit.' + level)))))) : null)
+      })
+      const auditPanel = auditTab && h('div', { className: 'fg-settings-rules' },
+        h('div', { className: 'fg-settings-section-head' },
+          h('p', { className: 'fg-settings-note' }, i18nText('audit.help')),
+          h('div', { className: 'fg-settings-actions' },
+            button({ type: 'button', className: 'fg-settings-button', disabled: auditRules.length >= 30,
+              onClick: () => changeAudit([...auditRules, { kind: 'custom', level: 'high', name: '', keyword: '', enabled: true }], auditRules.length) }, i18nText('ui.addRule')),
+            restoreControls)),
+        h('div', { className: 'fg-settings-rules' }, auditCards.length ? auditCards : h('p', { className: 'fg-settings-note' }, i18nText('audit.empty'))))
       const ruleCards = rules.map((rule, index) => {
         const title = rule.displayName || rule.executables[0] || i18nText('ui.unnamedRule')
         const input = (label, key, value, placeholder, list) => h('label', { key },
           h('span', null, label),
           h(UiInput || 'input', {
-            className: 'fg-settings-input' + (UiInput ? ' is-official' : ''), value, placeholder,
+            className: 'fg-settings-input', value, placeholder,
             onChange: (event) => setRule(index, { [key]: list ? splitFlowRuleList(event.currentTarget.value) : event.currentTarget.value }),
           }),
         )
@@ -2175,17 +2309,21 @@ return {
             ),
           ),
           h('section', { className: 'fg-settings-section' },
-            h('div', { className: 'fg-settings-section-head' },
-              h('div', null, h('h3', null, i18nText('ui.toolDisplayRules')), h('p', { className: 'fg-settings-note' }, i18nText('ui.matchedInOrderFirstHitWinsDefaultAndCustomRules'))),
+            h('div', { className: 'fg-settings-rule-tabs' },
+              [i18nText('ui.toolDisplayRules'), auditLabel].map((title, index) =>
+                h('button', { key: index, type: 'button', 'aria-pressed': auditTab === Boolean(index), onClick: () => { setRestoreKey(null); setAuditInfo(null); setAuditTab(Boolean(index)) } }, title))),
+            auditPanel,
+            !auditTab && h('div', { className: 'fg-settings-section-head' },
+              h('p', { className: 'fg-settings-note' }, i18nText('ui.matchedInOrderFirstHitWinsDefaultAndCustomRules')),
               h('div', { className: 'fg-settings-actions' },
                 button({
                   type: 'button', className: 'fg-settings-button', disabled: rules.length >= 24,
                   onClick: () => { setEditingRule(rules.length); setRules((current) => [...current, { enabled: true, tools: ['pwsh'], executables: [], displayName: '', actions: [], badge: '', color: '#81c784' }]); setNotice(null) },
                 }, i18nText('ui.addRule')),
-                button({ type: 'button', className: 'fg-settings-button', title: i18nText('ui.replacesTheCurrentRuleListTakesEffectAfterSavingSettings'), onClick: () => { setRules(cloneFlowRules(FLOW_DEFAULT_PRESENTATION_RULES)); setEditingRule(null); setNotice(null) } }, i18nText('ui.restoreBuiltInRules')),
+                restoreControls,
               ),
             ),
-            h('div', { className: 'fg-settings-rules' }, ruleCards.length ? ruleCards : h('p', { className: 'fg-settings-note' }, i18nText('ui.noDisplayRulesYetAfterSavingAnEmptyListA'))),
+            !auditTab && h('div', { className: 'fg-settings-rules' }, ruleCards.length ? ruleCards : h('p', { className: 'fg-settings-note' }, i18nText('ui.noDisplayRulesYetAfterSavingAnEmptyListA'))),
           ),
           h('div', { className: 'fg-settings-actions' },
             notice ? h('span', { className: 'fg-settings-status' + (notice.error ? ' is-error' : ''), role: notice.error ? 'alert' : 'status' }, notice.text) : null,
@@ -4599,6 +4737,7 @@ return {
           const persistFlowRules = toolId === 'flow' && ['fsave-rule', 'fcreate-rule', 'fapply-rule-json', 'ftoggle-rule', 'fdelete-rule', 'freset-rules'].includes(action)
           if (toolId === 'flow') {
             fields.__flowPresentationRules = readFlowRules()
+            fields.__flowAuditRules = JSON.stringify(readFlowAudit())
             fields.__flowBookmarks = JSON.stringify(flowBookmarks)
             fields.__flowPreferences = JSON.stringify(readFlowPreferences())
             fields.__flowZoomLog = JSON.stringify(readFlowZoomLog())

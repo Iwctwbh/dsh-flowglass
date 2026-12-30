@@ -55,6 +55,19 @@ try {
           const style = getComputedStyle(name)
           return style.whiteSpace !== 'nowrap' || name.getBoundingClientRect().height > parseFloat(style.lineHeight) * 1.5
         }).length
+        const badges = [...flow.querySelectorAll('.fl-node-head .fl-retry')].filter(visible)
+        const misplacedTime = badges.some((badge) => {
+          const head = badge.closest('.fl-node-head')
+          const time = head.querySelector('.fl-time')?.getBoundingClientRect()
+          return time && time.top >= head.querySelector('.fl-tag').getBoundingClientRect().bottom
+        })
+        const badgeOverflow = badges.some((badge) => {
+          const head = badge.closest('.fl-node-head')
+          const right = head.getBoundingClientRect().right - parseFloat(getComputedStyle(head).paddingRight)
+          return badge.getBoundingClientRect().right > right + 1 || badge.scrollWidth > badge.clientWidth + 1
+        })
+        const auditDetail = flow.querySelector('.fl-tool-io>.fl-audit-detail')
+        const compactAudit = auditDetail && auditDetail.offsetHeight <= auditDetail.firstElementChild.offsetHeight + 2
         const laneBottoms = lanes.map((lane) => lane.getBoundingClientRect().bottom)
         const latestBottomGap = lanes.length && !flow.hasAttribute('data-flow-board') ? Math.round(body.getBoundingClientRect().bottom - Math.max(...laneBottoms)) : null
         const overflows = [...document.querySelectorAll('.fl-lane,.fl-msg,.fl-iocard,.fl-zoom-branch,.fl-zoom-card,.tb-pane-header,.fl-rail')].filter(visible).filter((el) => { if (scrollableDiagram && el.closest('.fl-lane')) return false; const r = el.getBoundingClientRect(); return r.left < paneRect.left - 2 || r.right > paneRect.right + 2 }).map((el) => ({ cls: el.className, width: Math.round(el.getBoundingClientRect().width) })).slice(0, 8)
@@ -63,7 +76,7 @@ try {
         const parallelGroups = [...document.querySelectorAll('.fl-lane-side.fl-grp')]
         const parallelSeparators = [...document.querySelectorAll('.fl-lane-side.fl-grp>.fl-wp~.fl-wp')]
         const parallelEmphasis = parallelGroups.every((group) => { const style = getComputedStyle(group); return style.borderTopStyle === 'dashed' && style.borderLeftStyle === 'dashed' && parseFloat(style.borderTopWidth) >= 1 && parseFloat(style.borderLeftWidth) >= 1 && style.boxShadow === 'none' && style.backgroundColor === 'rgba(0, 0, 0, 0)' }) && parallelSeparators.every((separator) => { const style = getComputedStyle(separator); return style.borderTopStyle === 'dashed' && parseFloat(style.borderTopWidth) >= 1 })
-        return { dom: flow?.querySelectorAll('*').length || 0, nodes: nodes.length, flowWidth: Math.round(paneRect?.width || 0), bodyClient: body?.clientWidth, bodyScroll: body?.scrollWidth, scrollableDiagram, threeColumns, laneRatio, requestedLaneRatio, wrappedSubagentNames, latestBottomGap, overflows, inaccessible, infiniteAnimations, parallelGroups: parallelGroups.length, parallelSeparators: parallelSeparators.length, parallelEmphasis, systemContexts: document.querySelectorAll('.fl-system-context').length, expandedContexts: document.querySelectorAll('.fl-system-context[open]').length }
+        return { compactAudit, misplacedTime, badgeOverflow, badgeCount: badges.length, dom: flow?.querySelectorAll('*').length || 0, nodes: nodes.length, flowWidth: Math.round(paneRect?.width || 0), bodyClient: body?.clientWidth, bodyScroll: body?.scrollWidth, scrollableDiagram, threeColumns, laneRatio, requestedLaneRatio, wrappedSubagentNames, latestBottomGap, overflows, inaccessible, infiniteAnimations, parallelGroups: parallelGroups.length, parallelSeparators: parallelSeparators.length, parallelEmphasis, systemContexts: document.querySelectorAll('.fl-system-context').length, expandedContexts: document.querySelectorAll('.fl-system-context[open]').length }
       })
       const key = `${name}-${width}-${variation.theme}-${variation.font}`
       const row = { name, width, height, ...variation, payloadBytes: Buffer.byteLength(JSON.stringify(output)), hostP95Ms: Number(samples[Math.ceil(samples.length * .95) - 1].toFixed(2)), sampleCount: samples.length, sourceEventCount: output.sourceEventCount, ...measurement }
@@ -71,6 +84,10 @@ try {
       if (!baselineRef) {
         if (!measurement.dom) failures.push(key + ': no actual Flowglass DOM')
         if (!['map', 'compare'].includes(name) && measurement.overflows.length) failures.push(key + ': content outside panel ' + JSON.stringify(measurement.overflows))
+        if (name === 'detail' && !measurement.compactAudit) failures.push(key + ': missing or stretched audit finding')
+        if (measurement.misplacedTime) failures.push(key + ': timestamp moved below assistant label')
+        if (measurement.badgeOverflow) failures.push(key + ': status badge exceeds card header or overlaps actions')
+        if (name === 'failed' && !measurement.badgeCount) failures.push(key + ': missing failure badge')
         if (!measurement.threeColumns) failures.push(key + ': session diagram must retain three reachable lanes')
         if (!measurement.requestedLaneRatio) failures.push(key + ': session diagram lane ratio is not 20/35/45: ' + measurement.laneRatio.join('/'))
         if (measurement.wrappedSubagentNames) failures.push(key + ': ' + measurement.wrappedSubagentNames + ' subagent names wrap vertically')

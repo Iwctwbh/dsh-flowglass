@@ -23,7 +23,7 @@ const normal = [
   result(7, 'grep-demo', '找到 3 处匹配，均为脱敏测试数据。'),
   answer(8, '检查完成：标题与结果应清晰可读，工具详情保留输入和输出。\n\n```ts\n' + 'const longIdentifier = "synthetic-output";'.repeat(12) + '\n```'),
 ]
-const failed = [user(1, '运行测试并解释失败原因。'), call(2, 'bash', 'failed-demo', { command: 'npm run example-check' }), result(3, 'failed-demo', '示例检查失败：预期值与实际结果不同。', true), event(4, 'assistant/attempt', { turn: 1, step: 3, stream: [{ type: 'text-chunks', time0: 1800000000400, index: 0, dt: [], texts: ['正在整理失败原因'] }, { type: 'chunk', time: 1800000000450, chunk: { type: 'finish', reason: { kind: 'error', failure: { code: 'FIXTURE_ERROR', message: '模拟连接中断' } } } }] }), event(5, 'turn/end', { turn: 1, reason: { kind: 'error' } })]
+const failed = [user(1, '运行测试并解释失败原因。'), call(2, 'bash', 'failed-demo', { command: 'npm run example-check' }), result(3, 'failed-demo', '示例检查失败：预期值与实际结果不同。', true), event(4, 'request/header', { header: { config: { model: 'MiniMax-M4' } } }), event(5, 'assistant/attempt', { turn: 1, step: 3, stream: [{ type: 'text-chunks', time0: 1800000000400, index: 0, dt: [], texts: ['正在整理失败原因'] }, { type: 'chunk', time: 1800000000450, chunk: { type: 'finish', reason: { kind: 'error', failure: { code: 'INVALID_REQUEST_EXTREMELY_LONG_ERROR_CODE', message: '模拟连接中断' } } } }] }), event(6, 'turn/end', { turn: 1, reason: { kind: 'error' } })]
 const running = [user(1, '继续读取并等待工具结果。'), answer(2, '正在读取示例目录。'), call(3, 'read', 'running-demo', { file_path: 'src/example.ts' })]
 const subagent = [...normal.slice(0, 3), call(4, 'subagent', 'child-demo', { description: '核对可访问性与键盘操作', prompt: '仅检查虚构示例' }), result(5, 'child-demo', 'started subagent ' + childId), answer(6, '子代理已启动，正在核对键盘路径。')]
 const retry = [user(1, '重试一次失败的生成。'), event(2, 'turn/start', { turn: 1 }), event(3, 'step/start', { turn: 1, step: 1 }), event(4, 'assistant/attempt', { turn: 1, step: 1, stream: [{ type: 'chunk', time: 1800000000400, chunk: { type: 'finish', reason: { kind: 'error', failure: { code: 'FIXTURE_RETRY', message: '模拟暂时不可用' } } } }] }), event(5, 'llm/retry', { retryId: 'fixture-retry', turn: 1, step: 1, retry: 1, maxRetries: 3, delayMs: 60000, failure: { code: 'FIXTURE_RETRY', message: '模拟暂时不可用' } })]
@@ -82,7 +82,10 @@ export async function createFixtureRenderer({ ref = '', lang = 'zh' } = {}) {
         output = await handler({ ...request, action: 'fzoom-view', state: output.state, fields: { __el: { view: name === 'compare' ? 'detail' : name === 'map' ? 'map' : 'compact' } } })
       }
       if (name === 'composer') output = await handler({ ...request, action: 'fzoom-composer', state: output.state })
-      if (name === 'detail') output = await handler({ ...request, action: 'fdetail', state: output.state, fields: { __el: { seq: '4' } } })
+      if (name === 'detail') output = await handler({ ...request, action: 'fdetail', state: output.state, fields: {
+        __el: { seq: '4' },
+        __flowAuditRules: JSON.stringify([{ kind: 'custom', name: '测试文件', keyword: 'example-with', level: 'high' }]),
+      } })
       if (!output.ok || !output.html) throw new Error(output.error || 'Empty fixture output')
       return { ...output, sourceEventCount: entries[session].length }
     },

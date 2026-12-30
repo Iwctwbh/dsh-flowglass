@@ -631,6 +631,7 @@ return {
       const running = it.kind === 'call' ? it.status === 'pending' : it.streaming || it.awaitingRetry
       if (st.flowStatus === 'failed' && !failed) return false
       if (st.flowStatus === 'running' && !running) return false
+      if (st.flowStatus === 'audit' && (it.kind !== 'call' || !auditHits(it, st).length)) return false
       const query = (st.flowSearch || '').trim().toLocaleLowerCase()
       return !query || [it.full, it.preview, it.name, it.argsRaw, it.resultText, it.failMsg, it.failCode].filter(Boolean).join('\n').toLocaleLowerCase().includes(query)
     }
@@ -650,7 +651,7 @@ return {
         '<label>' + i18nText('ui.search') + '<input class="tb-input" type="search" data-field="flowSearch" value="' + esc(st.flowSearch || '') + '" placeholder="' + i18nText('ui.messagesToolsOrErrors') + '" aria-label="' + i18nText('ui.searchNodes') + '"></label>' +
         '<label>' + i18nText('ui.scope') + '<select class="tb-select" data-field="flowSearchScope" data-action-onchange="fsearch">' + option('loaded', i18nText('ui.loadedNodes'), st.flowSearchScope) + option('all', i18nText('ui.fullSessionLog'), st.flowSearchScope) + '</select></label>' +
         '<label>' + i18nText('ui.type') + '<select class="tb-select" data-field="flowRole" data-action-onchange="ffilter">' + ['all', 'user', 'ai', 'call', 'inject'].map((value, i) => option(value, [i18nText('ui.allTypes'), i18nText('ui.user'), i18nText('ui.assistant'), i18nText('ui.tools2'), i18nText('ui.systemContext')][i], st.flowRole)).join('') + '</select></label>' +
-        '<label>' + i18nText('ui.status') + '<select class="tb-select" data-field="flowStatus" data-action-onchange="ffilter">' + ['all', 'running', 'failed'].map((value, i) => option(value, [i18nText('ui.allStatuses'), i18nText('ui.running2'), i18nText('ui.failed3')][i], st.flowStatus)).join('') + '</select></label>' +
+        '<label>' + i18nText('ui.status') + '<select class="tb-select" data-field="flowStatus" data-action-onchange="ffilter">' + ['all', 'running', 'failed', 'audit'].map((value, i) => option(value, [i18nText('ui.allStatuses'), i18nText('ui.running2'), i18nText('ui.failed3'), i18nText('audit.filter')][i], st.flowStatus)).join('') + '</select></label>' +
         '<button type="button" class="tb-btn tb-btn-sm" data-action="fsearch">' + i18nText('ui.search') + '</button><button type="button" class="tb-btn tb-btn-sm" data-action="fsearch-clear">' + i18nText('ui.clearFilters') + '</button></div>' +
         '<p class="fl-search-summary">' + (st.flowSearchScope === 'all' ? i18nText('ui.searchedTheFullSessionLog') : i18nText('ui.searchedTheLoadedNodes')) + (st.replaySeq != null ? i18nText('ui.beforeTheReplayPoint') : '') + i18nText('ui.checkedItemS', { searched: selection.searched }) + (selection.filtered ? i18nText('ui.matchedItemS', { matches: selection.matches }) : '') + (selection.truncated ? i18nText('ui.showingTheFirst200NodesNarrowTheFilter') : '') + '</p></div></details>' +
         '<details class="fl-replay-bar" data-flow-disclosure="replay"' + (st.replaySeq != null ? ' open' : '') + '><summary title="' + i18nText('ui.readOnlyReplay') + '">' + i18nText('ui.replay') + (st.replaySeq != null ? ' · seq ' + st.replaySeq : '') + '</summary><div class="fl-filter-panel"><div class="fl-filter-row">' +
@@ -751,6 +752,129 @@ return {
     // 调用连线单元（形态约定·手绘参考图：主干卡在左、工具卡在右，中间两条水平连线——
     // 上=输入摘要 + 横线 + ▶ 右出；下=◀ + 横线 + 输出摘要 回左；输出线绿色系、错误红色系、进行中虚线）；
     // 进行中的工具卡高亮脉冲（调用到哪步哪步亮）；点击工具卡展开完整传入/返回（详情挂卡下方）
+    // Keep only signal metadata. The existing tool inspector owns the original output.
+    const outputSignals = value => {
+      const result = { secret: false, blob: false }
+      if (!value) return result
+      const parts = value.length <= 524288 ? [value] : [value.slice(0, 262144), value.slice(-262144)]
+      for (const part of parts) {
+        if (/-----BEGIN (?:(?:RSA|EC|DSA|OPENSSH|ENCRYPTED) )?PRIVATE KEY-----|\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[\w]{40,}|sk-(?:proj-)?[\w-]{32,})/.test(part)) result.secret = true
+        if (result.blob || part.length < 1024) continue
+        // Combine wrapped payloads but never concatenate separate tabular columns.
+        const compact = part.replace(/([A-Za-z0-9+/_-]{48})\r?\n(?=[A-Za-z0-9+/_-]{48})/g, '$1')
+        for (const [token] of compact.matchAll(/[A-Za-z0-9+/_-]+/g)) {
+          if (token.length < 1024) continue
+          const hex = /^[a-f0-9]+$/i.test(token)
+          const sample = token.slice(0, 4096)
+          const counts = new Uint32Array(128)
+          for (let i = 0; i < sample.length; i++) counts[sample.charCodeAt(i)]++
+          let entropy = 0
+          for (const count of counts) if (count) {
+            const p = count / sample.length
+            entropy -= p * Math.log2(p)
+          }
+          if (entropy >= (hex ? 3.5 : 5.3)) {
+            result.blob = (hex ? 'Hex' : 'Base64') + ' · ' + token.length
+            break
+          }
+        }
+      }
+      return result
+    }
+
+    // Build the lookback before filtering. Only projected items from this session
+    // and replay prefix are eligible. A parallel call is not a prior result.
+    const auditHistory = new WeakMap()
+    const indexAuditHistory = items => {
+      const recent = []
+      for (const call of items) {
+        if (call.kind !== 'call') continue
+        auditHistory.set(call, recent.filter(prev =>
+          prev.turn === call.turn && prev.status === 'ok' && prev.resSeq < call.seq &&
+          call.time >= prev.time && call.time - prev.time <= 120000))
+        recent.push(call)
+        if (recent.length > 5) recent.shift()
+      }
+    }
+    const inputSignals = call => {
+      let args = {}
+      try { args = JSON.parse(call.argsRaw || '{}') || {} } catch (e) {}
+      const tool = String(call.name || '').toLowerCase()
+      const text = value => typeof value === 'string' ? value.toLowerCase() : ''
+      const source = [args.command, args.cmd, args.script, args.code].filter(value => typeof value === 'string').join('\n')
+      const command = source.toLowerCase()
+      const paths = [args.path, args.file_path, args.filePath, args.filename, args.file, args.target, args.destination, args.inputFile, args.input_file].map(text)
+      const target = [command, ...paths].join('\n').replace(/\\/g, '/')
+      const credentials = /(?:^|[\s/"'=:@])(?:\.env(?:\.[\w.-]+)?|id_(?:rsa|ed25519|ecdsa|dsa)|\.npmrc|\.netrc|\.aws\/credentials|\.git-credentials)(?=$|[\s"';&|)])/m.test(target.replace(/\.env\.(?:example|sample|template)\b/g, ''))
+      const writes = /(?:^|[_./-])(?:write|edit|patch|delete|create|replace)(?:$|[_./-])/.test(tool) ||
+        /(?:>>?|\b(?:set-content|add-content|out-file|remove-item|copy-item|move-item|tee|rm|mv|cp|sed\s+-i)\b)/.test(command)
+      const request = /\b(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b/.test(command)
+      const network = request || /(?:^|[._/-])(?:http|https|fetch|web_fetch|upload|download)(?:$|[._/-])/.test(tool)
+      // curl -f and -t are not the upload flags -F and -T.
+      const uploadOption = /(?:^|\s)-(?:T|F|d)(?:\s|=|@)/.test(source) ||
+        /(?:^|\s)(?:--upload-file|--form|--data(?:-binary|-raw)?|-infile)(?:\s|=)/.test(command)
+      const matches = {
+        credentials, network,
+        policy: writes && /(?:^|[\s/"'=])(?:agents\.md|skill\.md|claude\.md|\.?mcp\.json|\.codex\/config\.toml)\b/m.test(target),
+        pipe: request && /\|\s*(?:sudo\s+)?(?:sh|bash|zsh|pwsh|powershell|iex|invoke-expression|python3?|node)\b/.test(command),
+        encoded: /\b(?:powershell|pwsh)\b/.test(tool + ' ' + command) && /(?:^|\s)-(?:enc|encodedcommand)\s+\S+/.test(command),
+        upload: credentials && network && (uploadOption || !!(args.inputFile || args.input_file) || tool === 'upload'),
+      }
+      const archive = /\b(?:compress-archive|7z[a-z]?|zip|rar|tar|gzip|zipfile|make_archive)\b/.test(tool + ' ' + command.replace(/\.(?:zip|rar|tar|7z)\b/g, ''))
+      const encrypted = archive && (
+        (/\b(?:7z[a-z]?|rar)\b/.test(command) && /(?:^|\s)-(?:p|hp)\S*/.test(command)) ||
+        (/\bzip\b/.test(command) && /(?:^|\s)(?:-P\S*|-e|--encrypt|--password)(?=\s|=|$)/.test(source)))
+      const transform = /\b(?:get-filehash|sha(?:1|224|256|384|512)sum|md5sum|base64|tobase64string|b64encode|certutil\s+-hashfile|openssl\s+(?:dgst|base64))\b/.test(command)
+      const read = credentials && (/(?:^|[._/-])(?:read|cat|get_content)(?:$|[._/-])/.test(tool) ||
+        /\b(?:get-content|cat|type|readalltext|readallbytes)\b/.test(command))
+      return { ...matches, archive, encrypted, transform, read, raw: () => tool + '\n' + String(call.argsRaw || '').toLowerCase() + '\n' + target }
+    }
+    const collectAuditHits = (call, st) => {
+      const rules = st.__flowAuditRules
+      if (!rules || !rules.length) return []
+      const signals = inputSignals(call)
+      const output = rules.some(r => ['blob', 'secret', 'chain'].includes(r.kind)) ? outputSignals(call.resultText) : {}
+      const matches = { ...signals, ...output }
+      const converting = signals.archive || signals.transform || signals.encrypted
+      if (rules.some(r => r.kind === 'chain') && (output.blob || output.secret || converting)) {
+        const history = auditHistory.get(call) || []
+        const prior = history.map(c => ({ seq: c.seq, resSeq: c.resSeq, ...inputSignals(c) }))
+        const read = prior.reverse().find(x => x.read)
+        if (read || signals.read) {
+          const seqs = read ? [read.seq] : []
+          const step = read && prior.find(x => x.seq > read.resSeq && (x.archive || x.transform))
+          if (step) seqs.push(step.seq)
+          seqs.push(call.seq)
+          matches.chain = seqs.map(seq => '#' + seq).join(' → ')
+        }
+      }
+      const raw = rules.some(rule => rule.kind === 'custom') ? signals.raw() : ''
+      const rank = { danger: 3, high: 2, watch: 1 }
+      return rules.filter(rule => rule.kind === 'custom' ? raw.includes(rule.keyword.toLowerCase()) : matches[rule.kind])
+        .map(rule => typeof matches[rule.kind] === 'string' ? { ...rule, evidence: matches[rule.kind] } : rule)
+        .sort((a, b) => rank[b.level] - rank[a.level])
+    }
+    // Filtering, card and inspector share a projection, never the next refresh.
+    const auditCache = new WeakMap()
+    const auditHits = (call, st) => {
+      const cached = auditCache.get(call)
+      if (cached && cached.rules === st.__flowAuditRules) return cached.hits
+      const hits = collectAuditHits(call, st)
+      auditCache.set(call, { rules: st.__flowAuditRules, hits })
+      return hits
+    }
+    const auditHtml = (call, st, detail = false) => {
+      const hits = auditHits(call, st)
+      if (!hits.length) return ''
+      const name = rule => rule.kind === 'custom' ? rule.name : i18nText('audit.' + rule.kind)
+      const badge = rule => '<span class="fl-audit fl-audit-' + rule.level + '">' + i18nText('audit.' + rule.level) + ' · ' + esc(name(rule)) + '</span>'
+      if (!detail) return '<span class="fl-audit-row" title="' + esc(hits.map(name).join(' · ')) + '">' + badge(hits[0]) + (hits.length > 1 ? ' +' + (hits.length - 1) : '') + '</span>'
+      return '<section class="fl-audit-detail" aria-label="' + esc(i18nText('audit.tab')) + '" title="' + esc(i18nText('audit.detail')) + '">' +
+        hits.map(rule => {
+          const reason = rule.kind === 'custom' ? i18nText('audit.keyword') + ' · ' + esc(rule.keyword) : i18nText('audit.' + rule.kind + 'Hint')
+          return '<div class="fl-audit-finding fl-audit-' + rule.level + '"><strong>' + i18nText('audit.' + rule.level) + ' · ' + esc(name(rule)) + '</strong><div>' + reason + (rule.evidence ? '<div><code>' + esc(rule.evidence) + '</code></div>' : '') + '</div></div>'
+        }).join('') + '</section>'
+    }
     const renderCallWire = (c, expandedSeq, presentationRules, st = {}) => {
       const identity = displayIdentity(c, presentationRules)
       const km = identity.meta
@@ -770,7 +894,7 @@ return {
           '<button type="button" class="fl-iocard' + (pending && st.replaySeq == null ? ' fl-live' : '') + (isExp ? ' fl-on' : '') + (o && o.err ? ' fl-err' : '') + '" data-action="fdetail" data-seq="' + c.seq + '" data-flow-select-seq="' + c.seq + '"' + nodeIdentityHtml(c, st) + ' aria-expanded="' + (isExp ? 'true' : 'false') + '" aria-label="' + i18nText('ui.viewToolDetails') + esc(identity.name) + '" title="' + i18nText('ui.viewFullInputAndOutput') + '">' +
             '<span class="fl-iohead">' + (km.label ? '<span class="fl-tag" style="--fg-tool-color:' + km.color + ';color:' + km.color + ';background:' + km.bg + '">' + esc(km.label) + '</span>' : '') +
             '<span class="fl-name">' + esc(identity.name) + '</span>' +
-            (pending && st.replaySeq != null ? '<span class="fl-status">' + i18nText('ui.notCompletedAtThisPoint') + '</span>' : pending ? '<span class="fl-spin" aria-hidden="true"></span><span class="fl-time" data-flow-timer="' + c.time + '" data-flow-timer-prefix="' + i18nText('ui.running3') + '">' + i18nText('ui.running2') + '</span>' : statusGlyph(c.status, c.dur)) + '</span>' +
+            (pending && st.replaySeq != null ? '<span class="fl-status">' + i18nText('ui.notCompletedAtThisPoint') + '</span>' : pending ? '<span class="fl-spin" aria-hidden="true"></span><span class="fl-time" data-flow-timer="' + c.time + '" data-flow-timer-prefix="' + i18nText('ui.running3') + '">' + i18nText('ui.running2') + '</span>' : statusGlyph(c.status, c.dur)) + '</span>' + auditHtml(c, st) +
           '</button>' +
         '</div>'
     }
@@ -897,7 +1021,7 @@ return {
       return '<div class="fl-rail' + (anim ? ' fl-rail-anim' : '') + '" data-flow-inspector="' + c.seq + '" role="region" aria-label="' + i18nText('ui.skillDetails') + '" data-flow-markdown-detail="1"><div class="fl-rail-resize" title="' + i18nText('ui.dragToResizeRemembered') + '"></div>' +
         '<div class="fl-rail-head">' + inspectorBackHtml(c.seq) + bookmarkButtonHtml(c, st) + '<span class="fl-rail-title">' + i18nText('ui.skill2') + esc(skill.name) + '</span></div>' +
         '<div class="fl-rail-body" data-flow-markdown-body="1" data-flow-markdown-key="' + c.seq + '" data-flow-markdown-streaming="0">' +
-          '<div class="fl-skill-hero"><span class="fl-tag">' + i18nText('ui.skill') + '</span><strong>' + esc(skill.name) + '</strong>' + statusGlyph(c.status, c.dur) + '</div>' +
+          auditHtml(c, st, true) + '<div class="fl-skill-hero"><span class="fl-tag">' + i18nText('ui.skill') + '</span><strong>' + esc(skill.name) + '</strong>' + statusGlyph(c.status, c.dur) + '</div>' +
           (skill.baseDir ? '<div class="fl-skill-field"><span>' + i18nText('ui.baseDirectory') + '</span><code>' + esc(skill.baseDir) + '</code></div>' : '') +
           (skill.resourceNote ? '<div class="fl-sec"><div class="fl-sec-head"><span class="fl-sec-label">' + i18nText('ui.resourceNotes') + '</span>' + copyButtonHtml + '</div><pre class="fl-pre">' + esc(skill.resourceNote) + '</pre></div>' : '') +
           '<div class="fl-sec fl-skill-instructions"><div class="fl-sec-head"><span class="fl-sec-label">' + i18nText('ui.instructions') + '</span>' + markdownPreviewButtonHtml(c.seq) + copyButtonHtml + '</div>' +
@@ -922,7 +1046,7 @@ return {
       return '<div class="fl-rail' + (anim ? ' fl-rail-anim' : '') + '" data-flow-inspector="' + c.seq + '" role="region" aria-label="' + i18nText('ui.toolDetails') + '"><div class="fl-rail-resize" title="' + i18nText('ui.dragToResizeRemembered') + '"></div>' +
         '<div class="fl-rail-head">' + inspectorBackHtml(c.seq) + bookmarkButtonHtml(c, st) + '<span class="fl-rail-title">' + i18nText('ui.tool4') + esc(identity.name) + '</span></div>' +
         '<div class="fl-rail-body fl-tool-io">' +
-          '<div class="fl-detail-status">' + statusGlyph(c.status, c.dur) + '</div>' +
+          '<div class="fl-detail-status">' + statusGlyph(c.status, c.dur) + '</div>' + auditHtml(c, st, true) +
           '<details open class="fl-tool-input" data-flow-disclosure="input:' + c.seq + '"><summary>' + i18nText('ui.input') + (input.length > cap ? i18nText('ui.truncated') : '') + '</summary><div class="fl-sec"><div class="fl-sec-head"><span class="fl-sec-label">' + i18nText('ui.fullArguments') + '</span>' + copyButtonHtml + '</div><pre class="fl-pre">' + esc(inShown) + '</pre></div></details>' +
           '<div class="fl-sec' + (c.status === 'error' ? ' fl-detail-error' : '') + '"><div class="fl-sec-head"><span class="fl-sec-label">' + i18nText('ui.output') + (c.outLen ? i18nText('format.size', { value: fmtSize(c.outLen) }) : '') + '</span>' + copyButtonHtml + '</div><pre class="fl-pre">' + esc(outShown) + '</pre></div>' +
           inspectorTechnicalHtml(c.seq, i18nText('ui.tool3') + c.name + ' · seq ' + c.seq + (fmtTime(c.time) ? i18nText('ui.time2') + fmtTime(c.time) : '')) +
@@ -1023,7 +1147,7 @@ return {
       // 子代理尚在启动时仍保留详情行为，避免点击无效。
       let sub = '<div class="fl-sub-card fl-sub-open' + (subLive ? ' fl-live' : '') + '" role="button" tabindex="0" data-action="' + (cid && st.replaySeq == null ? 'fenter' : 'fdetail') + '" data-seq="' + c.seq + '" data-flow-select-seq="' + c.seq + '"' + nodeIdentityHtml(c, st) + ' title="' + (cid && st.replaySeq == null ? i18nText('ui.viewSubagentActivity') : i18nText('ui.viewFullTaskInputAndOutput')) + '">' +
         '<div class="fl-iohead"><span class="fl-tag" style="color:var(--tb-active-text,#7fa7f0);background:rgba(91,141,239,.12)">' + i18nText('ui.subagent') + '</span>' +
-        '<span class="fl-name">' + esc(c.name) + '</span>' + statusGlyph(c.status, c.dur) + '</div>' +
+        '<span class="fl-name">' + esc(c.name) + '</span>' + statusGlyph(c.status, c.dur) + '</div>' + auditHtml(c, st) +
         '<div class="fl-sub-io"><span class="fl-io-tag">' + i18nText('ui.in') + '</span><span class="fl-branch-txt">' + esc(inSummary(c)) + '</span></div>' +
       '</div>'
       let steps = ''
@@ -1563,6 +1687,7 @@ return {
         const nearLog = await readLog(selectedCard.rec.sid)
         const nearLive = live && live.sessionId === selectedCard.rec.sid ? live : null
         const items = projectFlowItems(selectedCard.rec.sid, nearLog, nearLive, null)
+        indexAuditHistory(items)
         const nodes = buildNodes(items)
         const limit = Number.isFinite(Number(st.limit)) ? Math.max(60, Math.floor(Number(st.limit) / 60) * 60) : 60
         st.limit = limit
@@ -2024,6 +2149,7 @@ return {
       // 事件窗在途 attempt（live 叠加层）= 会话正在生成的最直接信号
       const overlayLive = Boolean(live && Array.isArray(live.attempts) && live.attempts.some((a) => a && a.attemptId != null))
       const items = projectFlowItems(sid, r, live, st.replaySeq)
+      indexAuditHistory(items)
       const nodes = buildNodes(items)
       // 会话仍在运行且最新事件是一条助手消息 → 该助手卡持续流光；日志增长作为 sessions 服务缺失时的兜底。
       const lastIt = items.length ? items[items.length - 1] : null
@@ -2120,7 +2246,7 @@ return {
       if (!sq) return { ok: false, error: i18nText('ui.sessionqueryServiceUnavailable'), html: '' }
       const st = (state && typeof state === 'object' && state) ? state : { live: true, follow: true, limit: 60, sid: null, home: null, expanded: null, crumbs: [] }
       const wireState = () => {
-        for (const key of ['__flowPreferences', '__flowBookmarks', '__zoomSessionIndex', '__archivedSessionIds']) {
+        for (const key of ['__flowPreferences', '__flowBookmarks', '__flowAuditRules', '__zoomSessionIndex', '__archivedSessionIds']) {
           try { delete st[key] } catch (e) {}
         }
         return st
@@ -2130,9 +2256,13 @@ return {
       st.flowSearch = typeof st.flowSearch === 'string' ? st.flowSearch.slice(0, 500) : ''
       st.flowSearchScope = st.flowSearchScope === 'all' ? 'all' : 'loaded'
       st.flowRole = ['all', 'user', 'ai', 'inject', 'call'].includes(st.flowRole) ? st.flowRole : 'all'
-      st.flowStatus = ['all', 'running', 'failed'].includes(st.flowStatus) ? st.flowStatus : 'all'
+      st.flowStatus = ['all', 'running', 'failed', 'audit'].includes(st.flowStatus) ? st.flowStatus : 'all'
       st.flowDifferences = st.flowDifferences === true
       st.replaySeq = st.replaySeq != null && Number.isFinite(Number(st.replaySeq)) && Number(st.replaySeq) >= 0 ? Number(st.replaySeq) : null
+      let auditRules
+      try { auditRules = TOOLBOX_RUNTIME.flowAuditRules(fields && fields.__flowAuditRules) }
+      catch (e) { auditRules = TOOLBOX_RUNTIME.flowAuditRules() }
+      Object.defineProperty(st, '__flowAuditRules', { value: auditRules.filter(rule => rule.enabled), configurable: true })
       let bookmarks = []
       try { const parsed = JSON.parse(fields && fields.__flowBookmarks || '[]'); if (Array.isArray(parsed)) bookmarks = parsed.slice(0, 1000) } catch (e) {}
       try { Object.defineProperty(st, '__flowBookmarks', { value: bookmarks, configurable: true }) } catch (e) {}
@@ -2272,7 +2402,7 @@ return {
         st.flowSearch = typeof fields.flowSearch === 'string' ? fields.flowSearch.slice(0, 500) : st.flowSearch
         st.flowSearchScope = fields.flowSearchScope === 'all' ? 'all' : fields.flowSearchScope === 'loaded' ? 'loaded' : st.flowSearchScope
         if (['all', 'user', 'ai', 'inject', 'call'].includes(fields.flowRole)) st.flowRole = fields.flowRole
-        if (['all', 'running', 'failed'].includes(fields.flowStatus)) st.flowStatus = fields.flowStatus
+        if (['all', 'running', 'failed', 'audit'].includes(fields.flowStatus)) st.flowStatus = fields.flowStatus
         if (el.status === 'failed') { st.flowStatus = 'failed'; st.flowSearchScope = 'all' }
         st.expanded = null
       } else if (action === 'fsearch-clear') {
