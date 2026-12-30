@@ -68,6 +68,25 @@ const TOOLBOX_RUNTIME = (() => {
     }, o.capabilities || {})),
     // ---- 命名辅助（前缀已由构建器归一化，拼接即得最终名）----
     rpc: (suffix) => rpcPrefix + '/' + suffix,
+    // Flowglass uses the same defaults and validation on both sides of the panel RPC.
+    flowAuditRules(raw) {
+      const levels = {
+        credentials: 'high', policy: 'high', network: 'watch', pipe: 'danger', encoded: 'high', upload: 'danger',
+        archive: 'watch', encrypted: 'high', transform: 'watch', blob: 'high', secret: 'danger', chain: 'danger',
+      }
+      if (raw == null) return Object.keys(levels).map(kind => ({ kind, level: levels[kind], enabled: true }))
+      const rows = typeof raw === 'string' ? JSON.parse(raw) : raw
+      if (!Array.isArray(rows) || rows.length > 30) throw new Error('audit.invalid')
+      return rows.map(row => {
+        if (!row || !['watch', 'high', 'danger'].includes(row.level)) throw new Error('audit.invalid')
+        const { kind, level } = row
+        const rule = { kind, level, enabled: row.enabled !== false }
+        if (typeof kind === 'string' && Object.hasOwn(levels, kind)) return rule
+        if (kind !== 'custom' || typeof row.name !== 'string' || typeof row.keyword !== 'string' ||
+            !row.name.trim() || !row.keyword.trim() || row.name.length > 60 || row.keyword.length > 128) throw new Error('audit.invalid')
+        return { ...rule, name: row.name.trim(), keyword: row.keyword.trim() }
+      })
+    },
     storageKey: (suffix) => storagePrefix + '.' + suffix,
     event: (suffix) => eventPrefix + '-' + suffix,
     slot: (name) => slotPrefix + '-' + name,

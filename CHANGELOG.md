@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.9 - 2026-12-30
+
+- Flowglass 新增工具输入、输出和关联调用审计，支持自定义本地规则、查看命中详情和筛选结果。
+- 优化卡片布局、规则编辑和恢复确认。Dynamic Toolbox 同步更新内置流镜和共享运行时。
+
 ## 0.7.8 - 2026-12-28
 
 - Flowglass 的 Host 和 Client 改用 `std:timer`，适配 DSH 0.4。Dynamic Toolbox 同步更新版本号。
